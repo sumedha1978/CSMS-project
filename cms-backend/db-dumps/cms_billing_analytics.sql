@@ -1,0 +1,9717 @@
+--
+-- PostgreSQL database dump
+--
+
+\restrict Vsk3ei3ictNUJq4Gq5PUa32WS43wvxm6kT1v1RcKGUNoZc3lAYyiFNc0eCotbZN
+
+-- Dumped from database version 16.14
+-- Dumped by pg_dump version 16.14
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+ALTER TABLE ONLY public.billing_records DROP CONSTRAINT fkiefuhplbsbj73v96td18tbvv6;
+DROP INDEX public.idx_tariff_sch_site;
+DROP INDEX public.idx_tariff_sch_company;
+DROP INDEX public.idx_site_health_timestamp;
+DROP INDEX public.idx_site_health_site;
+DROP INDEX public.idx_site_health_company;
+DROP INDEX public.idx_health_degradation_time;
+DROP INDEX public.idx_health_degradation_site;
+DROP INDEX public.idx_health_degradation_company;
+DROP INDEX public.idx_company_status;
+DROP INDEX public.idx_alert_transaction;
+DROP INDEX public.idx_alert_site;
+DROP INDEX public.idx_alert_resolved;
+DROP INDEX public.idx_alert_company;
+DROP INDEX public.idx_alert_charger;
+DROP INDEX public.flyway_schema_history_s_idx;
+ALTER TABLE ONLY public.company DROP CONSTRAINT uq_company_uuid;
+ALTER TABLE ONLY public.company DROP CONSTRAINT uq_company_slug;
+ALTER TABLE ONLY public.customers DROP CONSTRAINT ukrfbvkrffamfql7cjmen8v976v;
+ALTER TABLE ONLY public.tariff_schedule DROP CONSTRAINT tariff_schedule_pkey;
+ALTER TABLE ONLY public.tariff DROP CONSTRAINT tariff_pkey;
+ALTER TABLE ONLY public.site DROP CONSTRAINT site_pkey;
+ALTER TABLE ONLY public.site_health_snapshot DROP CONSTRAINT site_health_snapshot_pkey;
+ALTER TABLE ONLY public.company DROP CONSTRAINT idx_company_slug;
+ALTER TABLE ONLY public.health_degradation DROP CONSTRAINT health_degradation_pkey;
+ALTER TABLE ONLY public.flyway_schema_history DROP CONSTRAINT flyway_schema_history_pk;
+ALTER TABLE ONLY public.energy_kpi_hourly DROP CONSTRAINT energy_kpi_hourly_pkey;
+ALTER TABLE ONLY public.energy_kpi_daily DROP CONSTRAINT energy_kpi_daily_pkey;
+ALTER TABLE ONLY public.customers DROP CONSTRAINT customers_pkey;
+ALTER TABLE ONLY public.connector_status DROP CONSTRAINT connector_unique;
+ALTER TABLE ONLY public.connector_status DROP CONSTRAINT connector_status_pkey;
+ALTER TABLE ONLY public.company DROP CONSTRAINT company_pkey;
+ALTER TABLE ONLY public.charging_transaction DROP CONSTRAINT charging_transaction_pkey;
+ALTER TABLE ONLY public.charger DROP CONSTRAINT charger_pkey;
+ALTER TABLE ONLY public.billing_records DROP CONSTRAINT billing_tx_unique;
+ALTER TABLE ONLY public.billing_records DROP CONSTRAINT billing_records_pkey;
+ALTER TABLE ONLY public.alerts DROP CONSTRAINT alerts_pkey;
+DROP TABLE public.tariff_schedule;
+DROP TABLE public.tariff;
+DROP TABLE public.site_health_snapshot;
+DROP TABLE public.site;
+DROP TABLE public.health_degradation;
+DROP TABLE public.flyway_schema_history;
+DROP TABLE public.energy_kpi_hourly;
+DROP TABLE public.energy_kpi_daily;
+DROP TABLE public.customers;
+DROP TABLE public.connector_status;
+DROP TABLE public.company;
+DROP TABLE public.charging_transaction;
+DROP VIEW public.charger_alert_summary;
+DROP TABLE public.charger;
+DROP TABLE public.billing_records;
+DROP TABLE public.alerts;
+DROP EXTENSION timescaledb;
+--
+-- Name: timescaledb; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS timescaledb WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION timescaledb; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION timescaledb IS 'Enables scalable inserts and complex queries for time-series data (Community Edition)';
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: alerts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.alerts (
+    id bigint NOT NULL,
+    charger_id character varying(255) NOT NULL,
+    company_id bigint NOT NULL,
+    connector_id integer,
+    created_at timestamp(6) without time zone,
+    error_code character varying(255) NOT NULL,
+    message character varying(500),
+    resolved boolean NOT NULL,
+    resolved_at timestamp(6) without time zone,
+    resolved_reason character varying(255),
+    severity character varying(255) NOT NULL,
+    site_id bigint,
+    transaction_id integer,
+    type character varying(255) NOT NULL,
+    CONSTRAINT alerts_severity_check CHECK (((severity)::text = ANY ((ARRAY['INFO'::character varying, 'WARNING'::character varying, 'CRITICAL'::character varying])::text[]))),
+    CONSTRAINT alerts_type_check CHECK (((type)::text = ANY ((ARRAY['CHARGER'::character varying, 'CONNECTOR'::character varying, 'TRANSACTION'::character varying, 'METER'::character varying, 'SECURITY'::character varying])::text[])))
+);
+
+
+--
+-- Name: alerts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.alerts ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.alerts_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: billing_records; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.billing_records (
+    id bigint NOT NULL,
+    billed_at timestamp(6) without time zone,
+    company_id bigint NOT NULL,
+    currency character varying(10),
+    customer_id bigint,
+    energy_kwh numeric(12,4),
+    rate_per_kwh numeric(12,4),
+    site_id bigint,
+    status character varying(255),
+    total_amount numeric(12,2),
+    transaction_id integer,
+    CONSTRAINT billing_records_status_check CHECK (((status)::text = ANY ((ARRAY['GENERATED'::character varying, 'PAID'::character varying, 'CANCELLED'::character varying])::text[])))
+);
+
+
+--
+-- Name: billing_records_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.billing_records ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.billing_records_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: charger; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.charger (
+    charger_id character varying(255) NOT NULL,
+    capacity_kw double precision,
+    company_id bigint,
+    site_id bigint,
+    state character varying(255),
+    CONSTRAINT charger_state_check CHECK (((state)::text = ANY ((ARRAY['OFFLINE'::character varying, 'AVAILABLE'::character varying, 'CHARGING'::character varying, 'PARTIALLY_FAULTED'::character varying, 'FAULTED'::character varying, 'UNAVAILABLE'::character varying])::text[])))
+);
+
+
+--
+-- Name: charger_alert_summary; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.charger_alert_summary AS
+ SELECT date_trunc('minute'::text, created_at) AS bucket,
+    site_id,
+    charger_id,
+    company_id,
+    count(*) FILTER (WHERE (((severity)::text = 'CRITICAL'::text) AND (resolved = false))) AS critical_count,
+    count(*) FILTER (WHERE (((severity)::text = 'WARNING'::text) AND (resolved = false))) AS warning_count,
+    count(*) FILTER (WHERE (resolved = true)) AS resolved_count,
+    count(*) FILTER (WHERE (resolved = false)) AS active_count
+   FROM public.alerts
+  GROUP BY (date_trunc('minute'::text, created_at)), site_id, charger_id, company_id;
+
+
+--
+-- Name: charging_transaction; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.charging_transaction (
+    id bigint NOT NULL,
+    charger_id character varying(255),
+    company_id bigint NOT NULL,
+    connector_id integer,
+    customer_id bigint,
+    customer_name character varying(255),
+    end_time timestamp(6) without time zone,
+    energy_consumed_kwh double precision,
+    meter_start integer,
+    meter_stop integer,
+    site_id bigint,
+    start_time timestamp(6) without time zone,
+    state character varying(255),
+    stop_reason character varying(255),
+    total_amount numeric(12,2),
+    transaction_id integer,
+    CONSTRAINT charging_transaction_state_check CHECK (((state)::text = ANY ((ARRAY['CREATED'::character varying, 'ACTIVE'::character varying, 'STOPPED'::character varying, 'COMPLETED'::character varying, 'BILLED'::character varying])::text[])))
+);
+
+
+--
+-- Name: company; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.company (
+    id bigint NOT NULL,
+    address character varying(500),
+    country character varying(100),
+    created_at timestamp(6) with time zone NOT NULL,
+    created_by bigint,
+    deleted boolean NOT NULL,
+    description character varying(2000),
+    email character varying(255),
+    logo_url character varying(1000),
+    name character varying(255) NOT NULL,
+    phone character varying(30),
+    slug character varying(100) NOT NULL,
+    status character varying(50) NOT NULL,
+    timezone character varying(100),
+    updated_at timestamp(6) with time zone NOT NULL,
+    uuid character varying(100) NOT NULL,
+    website character varying(255),
+    CONSTRAINT company_status_check CHECK (((status)::text = ANY ((ARRAY['ACTIVE'::character varying, 'SUSPENDED'::character varying, 'DEACTIVATED'::character varying])::text[])))
+);
+
+
+--
+-- Name: company_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.company ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.company_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: connector_status; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.connector_status (
+    id bigint NOT NULL,
+    charger_id character varying(255) NOT NULL,
+    company_id bigint NOT NULL,
+    connector_id integer NOT NULL,
+    connector_type character varying(255),
+    error_code character varying(255) NOT NULL,
+    last_status_update timestamp(6) without time zone,
+    site_id bigint,
+    status character varying(255) NOT NULL,
+    vendor_error_code character varying(255),
+    CONSTRAINT connector_status_connector_type_check CHECK (((connector_type)::text = ANY ((ARRAY['CCS1'::character varying, 'CCS2'::character varying, 'CHADEMO'::character varying, 'TYPE1'::character varying, 'TYPE2'::character varying, 'GBT_DC'::character varying, 'UNKNOWN'::character varying])::text[]))),
+    CONSTRAINT connector_status_error_code_check CHECK (((error_code)::text = ANY ((ARRAY['FormationViolation'::character varying, 'PropertyConstraintViolation'::character varying, 'OccurrenceConstraintViolation'::character varying, 'SecurityError'::character varying, 'InternalError'::character varying, 'PaymentRequired'::character varying, 'NoError'::character varying, 'ConnectorLockFailure'::character varying, 'EVCommunicationError'::character varying, 'GroundFailure'::character varying, 'HighTemperature'::character varying, 'LocalListConflict'::character varying, 'OverCurrentFailure'::character varying, 'OverVoltage'::character varying, 'PowerMeterFailure'::character varying, 'PowerSwitchFailure'::character varying, 'ReaderFailure'::character varying, 'ResetFailure'::character varying, 'UnderVoltage'::character varying, 'WeakSignal'::character varying])::text[]))),
+    CONSTRAINT connector_status_status_check CHECK (((status)::text = ANY ((ARRAY['Available'::character varying, 'Preparing'::character varying, 'Charging'::character varying, 'SuspendedEV'::character varying, 'SuspendedEVSE'::character varying, 'Finishing'::character varying, 'Reserved'::character varying, 'Unavailable'::character varying, 'Faulted'::character varying])::text[])))
+);
+
+
+--
+-- Name: connector_status_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.connector_status ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.connector_status_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: customers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.customers (
+    id bigint NOT NULL,
+    company_id bigint,
+    email character varying(255),
+    first_name character varying(255),
+    last_name character varying(255),
+    phone_number character varying(255),
+    status character varying(255),
+    CONSTRAINT customers_status_check CHECK (((status)::text = ANY ((ARRAY['ACTIVE'::character varying, 'INACTIVE'::character varying, 'SUSPENDED'::character varying])::text[])))
+);
+
+
+--
+-- Name: energy_kpi_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.energy_kpi_daily (
+    id bigint NOT NULL,
+    charger_id character varying(255) NOT NULL,
+    company_id bigint NOT NULL,
+    energy_consumed_kwh double precision NOT NULL,
+    kpi_date date NOT NULL,
+    site_id bigint
+);
+
+
+--
+-- Name: energy_kpi_daily_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.energy_kpi_daily ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.energy_kpi_daily_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: energy_kpi_hourly; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.energy_kpi_hourly (
+    id bigint NOT NULL,
+    bucket_timestamp timestamp(6) with time zone,
+    charger_id character varying(255),
+    company_id bigint,
+    energy_consumed_kwh double precision,
+    kpi_date date,
+    site_id bigint
+);
+
+
+--
+-- Name: flyway_schema_history; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.flyway_schema_history (
+    installed_rank integer NOT NULL,
+    version character varying(50),
+    description character varying(200) NOT NULL,
+    type character varying(20) NOT NULL,
+    script character varying(1000) NOT NULL,
+    checksum integer,
+    installed_by character varying(100) NOT NULL,
+    installed_on timestamp without time zone DEFAULT now() NOT NULL,
+    execution_time integer NOT NULL,
+    success boolean NOT NULL
+);
+
+
+--
+-- Name: health_degradation; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.health_degradation (
+    id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    created_at timestamp(6) with time zone NOT NULL,
+    current_health_score double precision,
+    health_drop_percentage double precision,
+    previous_health_score double precision,
+    reason character varying(255) NOT NULL,
+    site_id bigint NOT NULL,
+    CONSTRAINT health_degradation_reason_check CHECK (((reason)::text = ANY ((ARRAY['OFFLINE_CHARGERS'::character varying, 'HIGH_FAULT_RATE'::character varying, 'LOW_AVAILABILITY'::character varying, 'HIGH_UNAVAILABILITY'::character varying, 'UNKNOWN'::character varying])::text[])))
+);
+
+
+--
+-- Name: health_degradation_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.health_degradation ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.health_degradation_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: site; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.site (
+    id bigint NOT NULL,
+    address_line character varying(255),
+    city character varying(255),
+    country character varying(255),
+    latitude double precision,
+    longitude double precision,
+    postal_code character varying(255),
+    state character varying(255),
+    company_id bigint,
+    site_code character varying(255),
+    site_name character varying(255),
+    timezone character varying(50),
+    is_deleted boolean,
+    operator_type character varying(255),
+    site_type character varying(255),
+    status character varying(255),
+    created_at timestamp(6) with time zone,
+    updated_at timestamp(6) with time zone,
+    CONSTRAINT site_operator_type_check CHECK (((operator_type)::text = ANY ((ARRAY['OPERATOR'::character varying, 'OWNER'::character varying])::text[]))),
+    CONSTRAINT site_site_type_check CHECK (((site_type)::text = ANY ((ARRAY['PUBLIC'::character varying, 'PRIVATE'::character varying, 'RESIDENTIAL'::character varying, 'COMMERCIAL'::character varying])::text[]))),
+    CONSTRAINT site_status_check CHECK (((status)::text = ANY ((ARRAY['ACTIVE'::character varying, 'MAINTENANCE'::character varying, 'INACTIVE'::character varying])::text[])))
+);
+
+
+--
+-- Name: site_health_snapshot; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.site_health_snapshot (
+    id bigint NOT NULL,
+    available_chargers bigint,
+    company_id bigint NOT NULL,
+    faulted_chargers bigint,
+    health_score double precision NOT NULL,
+    occupancy_percentage double precision,
+    occupied_chargers bigint,
+    offline_chargers bigint,
+    site_id bigint NOT NULL,
+    snapshot_time timestamp(6) with time zone NOT NULL,
+    uptime_percentage double precision
+);
+
+
+--
+-- Name: site_health_snapshot_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.site_health_snapshot ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.site_health_snapshot_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: tariff; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.tariff (
+    id bigint NOT NULL,
+    active boolean NOT NULL,
+    company_id bigint NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    rate_per_kwh numeric(12,4) NOT NULL
+);
+
+
+--
+-- Name: tariff_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.tariff ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.tariff_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: tariff_schedule; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.tariff_schedule (
+    id bigint NOT NULL,
+    company_id bigint NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    enabled boolean,
+    end_time time(6) without time zone NOT NULL,
+    max_charging_power_kw numeric(10,2),
+    schedule_name character varying(255),
+    priority integer,
+    rate_per_kwh numeric(12,4),
+    site_id bigint NOT NULL,
+    start_time time(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone
+);
+
+
+--
+-- Name: tariff_schedule_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.tariff_schedule ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.tariff_schedule_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Data for Name: hypertable; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.hypertable (id, schema_name, table_name, associated_schema_name, associated_table_prefix, num_dimensions, chunk_sizing_func_schema, chunk_sizing_func_name, chunk_target_size, compression_state, compressed_hypertable_id, status) FROM stdin;
+\.
+
+
+--
+-- Data for Name: bgw_job; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.bgw_job (id, application_name, schedule_interval, max_runtime, max_retries, retry_period, proc_schema, proc_name, owner, scheduled, fixed_schedule, initial_start, hypertable_id, config, check_schema, check_name, timezone) FROM stdin;
+\.
+
+
+--
+-- Data for Name: chunk; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, status, osm_chunk, creation_time) FROM stdin;
+\.
+
+
+--
+-- Data for Name: chunk_column_stats; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.chunk_column_stats (id, hypertable_id, chunk_id, column_name, range_start, range_end, valid) FROM stdin;
+\.
+
+
+--
+-- Data for Name: dimension; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.dimension (id, hypertable_id, column_name, column_type, aligned, num_slices, partitioning_func_schema, partitioning_func, interval_length, compress_interval_length, integer_now_func_schema, integer_now_func) FROM stdin;
+\.
+
+
+--
+-- Data for Name: dimension_slice; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.dimension_slice (id, dimension_id, range_start, range_end) FROM stdin;
+\.
+
+
+--
+-- Data for Name: chunk_constraint; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.chunk_constraint (chunk_id, dimension_slice_id, constraint_name, hypertable_constraint_name) FROM stdin;
+\.
+
+
+--
+-- Data for Name: compression_chunk_size; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.compression_chunk_size (chunk_id, compressed_chunk_id, uncompressed_heap_size, uncompressed_toast_size, uncompressed_index_size, compressed_heap_size, compressed_toast_size, compressed_index_size, numrows_pre_compression, numrows_post_compression, numrows_frozen_immediately) FROM stdin;
+\.
+
+
+--
+-- Data for Name: compression_settings; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.compression_settings (relid, compress_relid, segmentby, orderby, orderby_desc, orderby_nullsfirst, index) FROM stdin;
+\.
+
+
+--
+-- Data for Name: continuous_agg; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.continuous_agg (mat_hypertable_id, raw_hypertable_id, parent_mat_hypertable_id, user_view_schema, user_view_name, partial_view_schema, partial_view_name, direct_view_schema, direct_view_name, materialized_only) FROM stdin;
+\.
+
+
+--
+-- Data for Name: continuous_aggs_bucket_function; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.continuous_aggs_bucket_function (mat_hypertable_id, bucket_func, bucket_width, bucket_origin, bucket_offset, bucket_timezone, bucket_fixed_width) FROM stdin;
+\.
+
+
+--
+-- Data for Name: continuous_aggs_hypertable_invalidation_log; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.continuous_aggs_hypertable_invalidation_log (hypertable_id, lowest_modified_value, greatest_modified_value) FROM stdin;
+\.
+
+
+--
+-- Data for Name: continuous_aggs_invalidation_threshold; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.continuous_aggs_invalidation_threshold (hypertable_id, watermark) FROM stdin;
+\.
+
+
+--
+-- Data for Name: continuous_aggs_jobs_refresh_ranges; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.continuous_aggs_jobs_refresh_ranges (materialization_id, start_range, end_range, pid, job_id, created_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: continuous_aggs_materialization_invalidation_log; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.continuous_aggs_materialization_invalidation_log (materialization_id, lowest_modified_value, greatest_modified_value) FROM stdin;
+\.
+
+
+--
+-- Data for Name: continuous_aggs_materialization_ranges; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.continuous_aggs_materialization_ranges (materialization_id, lowest_modified_value, greatest_modified_value) FROM stdin;
+\.
+
+
+--
+-- Data for Name: continuous_aggs_watermark; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.continuous_aggs_watermark (mat_hypertable_id, watermark) FROM stdin;
+\.
+
+
+--
+-- Data for Name: metadata; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.metadata (key, value, include_in_telemetry) FROM stdin;
+install_timestamp	2026-06-26 12:51:25.99793+00	t
+timescaledb_version	2.27.1	f
+exported_uuid	e1309961-2e51-4f77-9148-577bc5c173c4	t
+\.
+
+
+--
+-- Data for Name: tablespace; Type: TABLE DATA; Schema: _timescaledb_catalog; Owner: -
+--
+
+COPY _timescaledb_catalog.tablespace (id, hypertable_id, tablespace_name) FROM stdin;
+\.
+
+
+--
+-- Data for Name: alerts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.alerts (id, charger_id, company_id, connector_id, created_at, error_code, message, resolved, resolved_at, resolved_reason, severity, site_id, transaction_id, type) FROM stdin;
+1	CHARGER_01	1	1	2026-06-30 09:29:31.041294	OverCurrent	Current exceeded 32A limit	f	\N	\N	CRITICAL	1	281	CHARGER
+2	CHARGER_003	1	2	2026-06-30 10:29:31.041294	OverVoltage	Voltage spike detected: 260V	f	\N	\N	WARNING	3	288	CONNECTOR
+3	CP_001	1	1	2026-06-30 10:59:31.041294	GroundFailure	Ground loop failure detected	f	\N	\N	CRITICAL	3	281	CHARGER
+4	CHARGER_004	1	1	2026-06-30 07:44:10.530436	ConnectorLockFailure	Failed to lock connector 1	f	\N	\N	CRITICAL	1	\N	CONNECTOR
+5	CHARGER_005	1	2	2026-06-30 08:44:10.530436	HighTemperature	Internal cabinet temperature high (85C)	f	\N	\N	WARNING	3	\N	CHARGER
+6	CHARGER_006	1	1	2026-06-30 06:44:10.530436	PowerLoss	Utility grid phase loss detected	f	\N	\N	CRITICAL	1	\N	CHARGER
+7	CHARGER_007	1	1	2026-06-30 05:44:10.530436	EmergencyStop	Emergency stop button pressed	f	\N	\N	CRITICAL	3	\N	CHARGER
+8	CHARGER_003	1	1	2026-06-29 23:44:10.530436	WeakSignal	Cellular signal strength below -95dBm	t	2026-06-30 00:44:10.530436	Signal strength recovered	INFO	3	\N	CHARGER
+9	CP_TEST_LOCATION	1	2	2026-06-29 11:44:10.530436	GroundFailure	Temporary ground loop fault	t	2026-06-29 13:44:10.530436	Ground path verified	CRITICAL	1	\N	CHARGER
+10	adasd	1	2	2026-06-30 12:43:20.952595	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	480	CHARGER
+11	CHARGER_005	1	1	2026-06-30 12:43:29.835157	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	479	CHARGER
+12	CHARGER_007	1	2	2026-06-30 12:43:35.873695	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	489	CHARGER
+13	C0012	1	2	2026-06-30 12:43:41.834563	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	491	CHARGER
+14	CHARGER_003	1	2	2026-06-30 12:43:53.901962	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	482	CHARGER
+15	CHARGER_003	1	2	2026-06-30 12:43:53.918391	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	482	CHARGER
+16	CP_001	1	2	2026-06-30 12:44:08.989074	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	490	CHARGER
+17	adasd	1	1	2026-06-30 12:44:20.984785	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	474	CHARGER
+18	CHARGER_005	1	1	2026-06-30 12:44:29.920971	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	479	CHARGER
+19	CHARGER_005	1	2	2026-06-30 12:44:59.975509	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	486	CHARGER
+20	CHARGER_005	1	2	2026-06-30 12:44:59.991974	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	486	CHARGER
+21	CHARGER_006	1	2	2026-06-30 12:45:03.031109	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	488	CHARGER
+22	CHARGER_007	1	2	2026-06-30 12:45:05.998322	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	489	CHARGER
+23	C0012	1	2	2026-06-30 12:45:11.981311	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	491	CHARGER
+24	CHARGER_01	1	1	2026-06-30 12:45:15.358333	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	472	CHARGER
+25	CHARGER_003	1	1	2026-06-30 12:45:24.027126	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	475	CHARGER
+26	CHARGER_006	1	1	2026-06-30 12:45:33.069725	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	481	CHARGER
+27	CHARGER_007	1	1	2026-06-30 12:45:36.033291	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	483	CHARGER
+28	CHARGER_007	1	1	2026-06-30 12:46:06.087555	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	483	CHARGER
+29	CHARGER_007	1	2	2026-06-30 12:46:06.10676	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	489	CHARGER
+30	CP_001	1	1	2026-06-30 12:46:09.142949	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	485	CHARGER
+31	CHARGER_01	1	1	2026-06-30 12:46:15.445557	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	472	CHARGER
+32	CP_TEST_LOCATION	1	1	2026-06-30 12:46:18.106737	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	473	CHARGER
+33	CP_TEST_LOCATION	1	2	2026-06-30 12:46:18.13072	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	478	CHARGER
+34	adasd	1	1	2026-06-30 12:46:21.167783	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	474	CHARGER
+35	CHARGER_004	1	1	2026-06-30 12:46:27.109118	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	477	CHARGER
+36	CHARGER_007	1	2	2026-06-30 12:46:36.128238	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	489	CHARGER
+37	CP_TEST_LOCATION	1	2	2026-06-30 12:46:48.168607	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	478	CHARGER
+38	adasd	1	1	2026-06-30 12:46:51.212303	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	474	CHARGER
+39	C0012	1	2	2026-06-30 12:47:12.136828	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	491	CHARGER
+40	CHARGER_003	1	1	2026-06-30 12:47:24.183892	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	475	CHARGER
+41	CHARGER_003	1	2	2026-06-30 12:47:24.201449	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	482	CHARGER
+42	CHARGER_005	1	1	2026-06-30 12:47:30.168035	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	479	CHARGER
+43	CHARGER_007	1	2	2026-06-30 12:47:36.213057	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	489	CHARGER
+44	CHARGER_005	1	2	2026-06-30 12:48:00.220887	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	486	CHARGER
+45	CHARGER_006	1	1	2026-06-30 12:48:03.292737	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	481	CHARGER
+46	CHARGER_007	1	1	2026-06-30 12:53:26.946595	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	492	CHARGER
+47	CHARGER_007	1	2	2026-06-30 12:53:26.967484	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	496	CHARGER
+48	C0012	1	1	2026-06-30 12:53:32.321095	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	494	CHARGER
+49	CHARGER_006	1	2	2026-06-30 12:53:53.389858	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	511	CHARGER
+50	CP_001	1	2	2026-06-30 12:53:59.564743	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	498	CHARGER
+51	CHARGER_005	1	1	2026-06-30 12:54:20.362501	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	505	CHARGER
+52	CP_001	1	1	2026-06-30 12:54:29.602632	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	493	CHARGER
+53	C0012	1	2	2026-06-30 12:54:32.399822	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	500	CHARGER
+54	CHARGER_01	1	1	2026-06-30 12:54:35.427382	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	495	CHARGER
+55	CHARGER_01	1	2	2026-06-30 12:54:35.447068	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	502	CHARGER
+56	CP_TEST_LOCATION	1	1	2026-06-30 12:54:38.373485	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	497	CHARGER
+57	CP_TEST_LOCATION	1	2	2026-06-30 12:54:38.386517	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	504	CHARGER
+58	adasd	1	2	2026-06-30 12:54:41.390696	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	506	CHARGER
+59	CHARGER_003	1	2	2026-06-30 12:54:44.414793	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	508	CHARGER
+60	CHARGER_004	1	2	2026-06-30 12:54:47.403448	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	509	CHARGER
+61	CHARGER_004	1	2	2026-06-30 12:54:47.415024	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	509	CHARGER
+62	CHARGER_007	1	2	2026-06-30 12:54:57.066521	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	496	CHARGER
+63	CHARGER_004	1	1	2026-06-30 12:55:17.433846	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	503	CHARGER
+64	CP_001	1	1	2026-06-30 12:55:29.685848	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	493	CHARGER
+65	CP_TEST_LOCATION	1	1	2026-06-30 12:55:38.446711	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	497	CHARGER
+66	adasd	1	2	2026-06-30 12:55:41.445407	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	506	CHARGER
+67	C0012	1	2	2026-06-30 12:56:02.580024	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	500	CHARGER
+68	CHARGER_005	1	1	2026-06-30 12:56:20.508374	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	505	CHARGER
+69	CP_001	1	1	2026-06-30 12:56:29.74504	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	493	CHARGER
+70	C0012	1	1	2026-06-30 12:56:32.606086	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	494	CHARGER
+71	CHARGER_004	1	1	2026-06-30 12:56:47.532793	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	503	CHARGER
+72	CP_001	1	1	2026-06-30 12:56:59.787234	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	493	CHARGER
+73	CP_001	1	2	2026-06-30 12:56:59.802414	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	498	CHARGER
+74	CHARGER_01	1	1	2026-06-30 12:57:05.658404	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	495	CHARGER
+75	CP_TEST_LOCATION	1	1	2026-06-30 12:57:08.542892	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	497	CHARGER
+76	adasd	1	1	2026-06-30 12:57:11.523673	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	499	CHARGER
+77	C0012	1	2	2026-06-30 12:57:32.698595	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	500	CHARGER
+78	CP_TEST_LOCATION	1	1	2026-06-30 12:57:38.579395	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	497	CHARGER
+79	CP_TEST_LOCATION	1	2	2026-06-30 12:57:38.596891	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	504	CHARGER
+80	CHARGER_005	1	2	2026-06-30 12:57:50.614458	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	510	CHARGER
+81	CP_001	1	1	2026-06-30 12:57:59.87076	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	493	CHARGER
+82	CP_TEST_LOCATION	1	2	2026-06-30 12:58:08.634749	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	504	CHARGER
+83	adasd	1	2	2026-06-30 12:58:11.60636	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	506	CHARGER
+84	CHARGER_004	1	2	2026-06-30 12:58:17.641743	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	509	CHARGER
+85	CHARGER_006	1	1	2026-06-30 12:58:23.680598	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	507	CHARGER
+86	CHARGER_003	1	1	2026-07-01 06:36:05.413371	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	513	CHARGER
+87	CP_001	1	1	2026-07-01 06:36:16.558829	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	519	CHARGER
+88	CP_001	1	1	2026-07-01 06:36:16.579355	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	519	CHARGER
+89	CHARGER_01	1	2	2026-07-01 06:36:22.552355	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	529	CHARGER
+90	CHARGER_003	1	2	2026-07-01 06:36:35.265232	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	517	CHARGER
+91	CHARGER_006	1	1	2026-07-01 06:36:40.622031	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	515	CHARGER
+92	C0012	1	1	2026-07-01 06:36:49.580738	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	521	CHARGER
+93	CP_TEST_LOCATION	1	1	2026-07-01 06:36:55.592626	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	525	CHARGER
+94	adasd	1	2	2026-07-01 06:36:58.551129	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	531	CHARGER
+95	CHARGER_004	1	1	2026-07-01 06:37:05.308658	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	512	CHARGER
+96	CHARGER_005	1	2	2026-07-01 06:37:07.679938	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	520	CHARGER
+97	CP_001	1	1	2026-07-01 06:37:16.651659	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	519	CHARGER
+98	CP_TEST_LOCATION	1	1	2026-07-01 06:37:25.654603	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	525	CHARGER
+99	adasd	1	1	2026-07-01 06:37:28.578271	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	527	CHARGER
+100	CHARGER_007	1	1	2026-07-01 06:37:43.730394	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	516	CHARGER
+101	CP_001	1	2	2026-07-01 06:37:46.726153	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	526	CHARGER
+102	CP_TEST_LOCATION	1	1	2026-07-01 06:37:55.703112	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	525	CHARGER
+103	CHARGER_006	1	2	2026-07-01 06:38:10.801825	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	522	CHARGER
+104	CHARGER_006	1	2	2026-07-01 06:38:10.819036	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	522	CHARGER
+105	CHARGER_007	1	1	2026-07-01 06:38:13.767729	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	516	CHARGER
+106	CHARGER_007	1	2	2026-07-01 06:38:13.790008	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	524	CHARGER
+107	CHARGER_006	1	1	2026-07-01 06:38:40.836877	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	515	CHARGER
+108	CP_001	1	2	2026-07-01 06:38:46.825804	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	526	CHARGER
+109	adasd	1	1	2026-07-01 06:38:58.714591	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	527	CHARGER
+110	CHARGER_003	1	1	2026-07-01 06:39:05.495097	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	513	CHARGER
+111	CHARGER_005	1	1	2026-07-01 06:39:07.860441	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	514	CHARGER
+112	CHARGER_005	1	2	2026-07-01 06:39:07.884045	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	520	CHARGER
+113	CP_TEST_LOCATION	1	2	2026-07-01 06:39:25.877874	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	530	CHARGER
+114	CHARGER_005	1	2	2026-07-01 06:39:37.932605	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	520	CHARGER
+115	CHARGER_004	1	1	2026-07-01 06:40:05.621555	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	512	CHARGER
+116	CHARGER_004	1	2	2026-07-01 06:40:05.647937	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	518	CHARGER
+117	CHARGER_003	1	2	2026-07-01 06:40:05.660042	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	517	CHARGER
+118	CHARGER_007	1	1	2026-07-01 06:40:13.970325	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	516	CHARGER
+119	CHARGER_01	1	1	2026-07-01 06:40:22.90939	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	523	CHARGER
+120	CHARGER_01	1	2	2026-07-01 06:40:22.925645	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	529	CHARGER
+121	CHARGER_007	1	1	2026-07-01 06:40:44.006219	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	516	CHARGER
+122	CHARGER_01	1	1	2026-07-01 06:40:52.951173	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	523	CHARGER
+123	CP_TEST_LOCATION	1	1	2026-07-01 07:54:26.097609	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	533	CHARGER
+124	CHARGER_01	1	2	2026-07-01 07:54:29.070775	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	540	CHARGER
+125	CHARGER_003	1	2	2026-07-01 07:55:20.067868	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	551	CHARGER
+126	CP_TEST_LOCATION	1	1	2026-07-01 07:55:26.17527	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	533	CHARGER
+127	CHARGER_005	1	1	2026-07-01 07:55:44.141731	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	543	CHARGER
+128	CHARGER_004	1	2	2026-07-01 07:55:47.197739	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	550	CHARGER
+129	CHARGER_003	1	2	2026-07-01 07:55:50.102388	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	551	CHARGER
+130	adasd	1	2	2026-07-01 07:55:54.552418	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	536	CHARGER
+131	CP_TEST_LOCATION	1	2	2026-07-01 07:55:56.234288	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	538	CHARGER
+132	C0012	1	1	2026-07-01 07:56:02.140413	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	535	CHARGER
+133	CHARGER_005	1	1	2026-07-01 07:56:14.192796	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	543	CHARGER
+134	CHARGER_004	1	1	2026-07-01 07:56:17.225983	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	545	CHARGER
+135	CP_TEST_LOCATION	1	1	2026-07-01 07:56:26.256578	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	533	CHARGER
+136	CHARGER_007	1	1	2026-07-01 07:56:38.279707	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	539	CHARGER
+137	CP_001	1	1	2026-07-01 07:57:05.284247	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	537	CHARGER
+138	CHARGER_003	1	1	2026-07-01 07:57:20.221527	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	547	CHARGER
+139	CHARGER_003	1	2	2026-07-01 07:57:20.237773	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	551	CHARGER
+140	adasd	1	1	2026-07-01 07:57:24.661648	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	532	CHARGER
+141	CP_TEST_LOCATION	1	1	2026-07-01 07:57:26.357957	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	533	CHARGER
+142	CHARGER_004	1	1	2026-07-01 07:57:47.356341	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	545	CHARGER
+143	CHARGER_003	1	2	2026-07-01 07:57:50.278337	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	551	CHARGER
+144	CHARGER_004	1	2	2026-07-01 07:58:17.40918	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	550	CHARGER
+145	C0012	1	2	2026-07-01 07:58:32.371067	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	542	CHARGER
+146	CHARGER_006	1	2	2026-07-01 07:58:41.38008	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	548	CHARGER
+147	CHARGER_005	1	1	2026-07-01 07:58:44.394433	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	543	CHARGER
+148	CHARGER_003	1	1	2026-07-01 07:58:50.350436	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	547	CHARGER
+149	CHARGER_006	1	1	2026-07-01 07:59:11.401731	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	541	CHARGER
+150	CHARGER_004	1	2	2026-07-01 07:59:17.49847	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	550	CHARGER
+151	CHARGER_006	1	1	2026-07-01 08:03:04.351572	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	553	CHARGER
+152	CHARGER_003	1	1	2026-07-01 08:03:25.362622	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	565	CHARGER
+153	CHARGER_007	1	1	2026-07-01 08:03:37.387685	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	554	CHARGER
+154	CHARGER_007	1	1	2026-07-01 08:03:37.400416	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	554	CHARGER
+155	CHARGER_007	1	2	2026-07-01 08:03:37.412822	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	560	CHARGER
+156	CP_TEST_LOCATION	1	2	2026-07-01 08:03:49.387448	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	568	CHARGER
+157	adasd	1	2	2026-07-01 08:03:52.407318	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	569	CHARGER
+158	C0012	1	2	2026-07-01 08:04:13.419871	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	564	CHARGER
+159	CP_001	1	2	2026-07-01 08:04:40.52702	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	562	CHARGER
+160	adasd	1	1	2026-07-01 08:04:52.490375	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	563	CHARGER
+161	CHARGER_004	1	1	2026-07-01 08:04:58.479027	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	567	CHARGER
+162	CHARGER_005	1	1	2026-07-01 08:05:01.806949	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	552	CHARGER
+163	CHARGER_01	1	1	2026-07-01 08:05:16.495064	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	559	CHARGER
+164	CP_TEST_LOCATION	1	2	2026-07-01 08:05:19.506404	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	568	CHARGER
+165	adasd	1	1	2026-07-01 08:05:22.527766	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	563	CHARGER
+166	CHARGER_003	1	2	2026-07-01 08:05:25.527878	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	570	CHARGER
+167	CHARGER_005	1	2	2026-07-01 08:05:31.862293	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	556	CHARGER
+168	CHARGER_006	1	1	2026-07-01 08:05:34.553608	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	553	CHARGER
+169	CHARGER_007	1	1	2026-07-01 08:05:37.541189	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	554	CHARGER
+170	CHARGER_01	1	1	2026-07-01 08:05:46.532273	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	559	CHARGER
+171	CP_TEST_LOCATION	1	1	2026-07-01 08:05:49.536384	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	561	CHARGER
+172	CHARGER_003	1	1	2026-07-01 08:05:55.560055	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	565	CHARGER
+173	CHARGER_004	1	1	2026-07-01 08:05:58.560136	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	567	CHARGER
+174	CHARGER_004	1	2	2026-07-01 08:05:58.573578	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	571	CHARGER
+175	CHARGER_005	1	1	2026-07-01 08:06:01.891181	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	552	CHARGER
+176	CP_TEST_LOCATION	1	1	2026-07-01 08:06:19.570821	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	561	CHARGER
+177	CP_TEST_LOCATION	1	2	2026-07-01 08:06:19.581905	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	568	CHARGER
+178	CHARGER_003	1	1	2026-07-01 08:06:25.597474	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	565	CHARGER
+179	CHARGER_01	1	1	2026-07-01 08:06:46.604685	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	559	CHARGER
+180	CHARGER_004	1	1	2026-07-01 08:06:58.645266	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	567	CHARGER
+181	CHARGER_007	1	1	2026-07-01 08:07:07.635812	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	554	CHARGER
+182	CHARGER_007	1	2	2026-07-01 08:07:07.646453	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	560	CHARGER
+183	C0012	1	2	2026-07-01 08:07:13.635747	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	564	CHARGER
+184	adasd	1	1	2026-07-01 08:07:22.683894	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	563	CHARGER
+185	CHARGER_004	1	1	2026-07-01 08:07:28.694005	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	567	CHARGER
+186	CHARGER_007	1	2	2026-07-01 08:07:37.689271	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	560	CHARGER
+187	C0012	1	1	2026-07-01 08:07:43.665384	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	557	CHARGER
+188	C0012	1	2	2026-07-01 08:07:43.675743	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	564	CHARGER
+189	C0012	1	1	2026-07-01 08:24:28.362082	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	577	CHARGER
+190	CP_TEST_LOCATION	1	1	2026-07-01 08:25:04.385048	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	581	CHARGER
+191	adasd	1	1	2026-07-01 08:25:07.357207	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	583	CHARGER
+192	CHARGER_003	1	1	2026-07-01 08:25:10.362234	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	585	CHARGER
+193	CHARGER_003	1	1	2026-07-01 08:25:10.378991	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	585	CHARGER
+194	CHARGER_003	1	2	2026-07-01 08:25:10.391786	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	590	CHARGER
+195	CHARGER_007	1	2	2026-07-01 08:25:22.42343	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	580	CHARGER
+196	CP_001	1	2	2026-07-01 08:25:25.464136	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	582	CHARGER
+197	CHARGER_01	1	1	2026-07-01 08:25:31.520573	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	579	CHARGER
+198	CHARGER_004	1	2	2026-07-01 08:25:43.406762	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	591	CHARGER
+199	CHARGER_005	1	1	2026-07-01 08:25:47.122625	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	572	CHARGER
+200	CHARGER_005	1	1	2026-07-01 08:25:47.134701	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	572	CHARGER
+201	C0012	1	1	2026-07-01 08:25:58.472135	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	577	CHARGER
+202	CHARGER_005	1	2	2026-07-01 08:26:17.175414	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	576	CHARGER
+203	C0012	1	2	2026-07-01 08:26:28.53282	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	584	CHARGER
+204	adasd	1	1	2026-07-01 08:26:37.494591	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	583	CHARGER
+205	CHARGER_003	1	1	2026-07-01 08:26:40.458762	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	585	CHARGER
+206	CP_001	1	1	2026-07-01 08:26:55.556305	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	575	CHARGER
+207	CHARGER_003	1	1	2026-07-01 08:27:10.504439	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	585	CHARGER
+208	CHARGER_004	1	2	2026-07-01 08:27:13.53423	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	591	CHARGER
+209	CHARGER_006	1	2	2026-07-01 08:27:19.632559	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	578	CHARGER
+210	CHARGER_007	1	1	2026-07-01 08:27:22.569107	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	574	CHARGER
+211	CHARGER_01	1	1	2026-07-01 08:27:31.686408	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	579	CHARGER
+212	CHARGER_01	1	2	2026-07-01 08:27:31.699829	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	586	CHARGER
+213	adasd	1	2	2026-07-01 08:27:37.571596	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	589	CHARGER
+214	CHARGER_006	1	1	2026-07-01 08:27:49.664769	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	573	CHARGER
+215	CHARGER_007	1	1	2026-07-01 08:27:52.616544	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	574	CHARGER
+216	CP_001	1	2	2026-07-01 08:27:55.652087	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	582	CHARGER
+217	CHARGER_01	1	2	2026-07-01 08:28:01.729966	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	586	CHARGER
+218	CP_TEST_LOCATION	1	1	2026-07-01 08:28:04.606839	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	581	CHARGER
+219	CP_TEST_LOCATION	1	2	2026-07-01 08:28:04.620041	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	588	CHARGER
+220	CHARGER_003	1	2	2026-07-01 08:28:10.583662	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	590	CHARGER
+221	CHARGER_004	1	2	2026-07-01 08:28:13.619057	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	591	CHARGER
+222	CHARGER_006	1	2	2026-07-01 08:28:19.7078	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	578	CHARGER
+223	CHARGER_007	1	1	2026-07-01 08:28:22.649267	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	574	CHARGER
+224	CHARGER_003	1	2	2026-07-01 08:28:40.617165	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	590	CHARGER
+225	CHARGER_005	1	1	2026-07-01 08:28:47.381908	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	572	CHARGER
+226	CHARGER_01	1	1	2026-07-01 08:29:01.797877	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	579	CHARGER
+227	CP_TEST_LOCATION	1	1	2026-07-01 08:29:04.684361	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	581	CHARGER
+228	CHARGER_003	1	2	2026-07-01 08:44:48.213409	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	596	CHARGER
+229	adasd	1	1	2026-07-01 08:44:50.587366	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	593	CHARGER
+230	C0012	1	1	2026-07-01 08:44:59.599955	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	597	CHARGER
+231	C0012	1	2	2026-07-01 08:44:59.615034	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	604	CHARGER
+232	CHARGER_007	1	1	2026-07-01 08:45:05.585732	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	601	CHARGER
+233	CHARGER_007	1	2	2026-07-01 08:45:05.600249	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	608	CHARGER
+234	CHARGER_006	1	1	2026-07-01 08:45:08.617044	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	603	CHARGER
+235	CHARGER_003	1	2	2026-07-01 08:45:18.232388	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	596	CHARGER
+236	CP_TEST_LOCATION	1	1	2026-07-01 08:45:23.641119	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	594	CHARGER
+237	CP_001	1	1	2026-07-01 08:45:32.615681	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	599	CHARGER
+238	CHARGER_004	1	1	2026-07-01 08:45:44.705926	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	607	CHARGER
+239	adasd	1	2	2026-07-01 08:45:50.686472	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	598	CHARGER
+240	CHARGER_01	1	2	2026-07-01 08:45:56.7063	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	602	CHARGER
+241	CP_001	1	2	2026-07-01 08:46:02.672364	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	606	CHARGER
+242	CHARGER_01	1	2	2026-07-01 08:46:26.748287	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	602	CHARGER
+243	CP_001	1	2	2026-07-01 08:46:32.715222	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	606	CHARGER
+244	CHARGER_005	1	1	2026-07-01 08:46:41.732724	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	605	CHARGER
+245	CHARGER_004	1	2	2026-07-01 08:46:44.781487	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	611	CHARGER
+246	adasd	1	1	2026-07-01 08:46:50.781156	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	593	CHARGER
+247	C0012	1	1	2026-07-01 08:46:59.766967	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	597	CHARGER
+248	CP_001	1	1	2026-07-01 08:47:02.746663	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	599	CHARGER
+249	CP_001	1	2	2026-07-01 08:47:02.763141	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	606	CHARGER
+250	CHARGER_006	1	1	2026-07-01 08:47:08.807627	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	603	CHARGER
+251	CHARGER_004	1	1	2026-07-01 08:47:14.817221	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	607	CHARGER
+252	CP_TEST_LOCATION	1	2	2026-07-01 08:47:53.868858	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	600	CHARGER
+253	CP_001	1	1	2026-07-01 08:48:02.840887	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	599	CHARGER
+254	CHARGER_005	1	1	2026-07-01 08:48:11.851457	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	605	CHARGER
+255	adasd	1	2	2026-07-01 08:48:20.913683	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	598	CHARGER
+256	CP_TEST_LOCATION	1	2	2026-07-01 08:48:23.909345	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	600	CHARGER
+257	CHARGER_01	1	1	2026-07-01 08:48:26.878932	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	595	CHARGER
+258	CHARGER_005	1	2	2026-07-01 08:48:41.929567	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	610	CHARGER
+259	CHARGER_004	1	1	2026-07-01 08:48:44.93785	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	607	CHARGER
+260	CHARGER_004	1	2	2026-07-01 08:48:44.947884	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	611	CHARGER
+261	CHARGER_003	1	1	2026-07-01 08:48:48.5605	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	592	CHARGER
+262	CHARGER_003	1	2	2026-07-01 08:48:48.579342	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	596	CHARGER
+263	CP_TEST_LOCATION	1	2	2026-07-01 08:48:53.953093	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	600	CHARGER
+264	C0012	1	2	2026-07-01 08:48:59.971136	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	604	CHARGER
+265	CHARGER_007	1	2	2026-07-01 08:49:05.92419	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	608	CHARGER
+266	adasd	1	2	2026-07-01 08:49:20.996586	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	598	CHARGER
+267	adasd	1	2	2026-07-01 08:49:21.009545	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	598	CHARGER
+268	CHARGER_01	1	1	2026-07-01 08:49:26.963179	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	595	CHARGER
+269	CHARGER_01	1	1	2026-07-01 08:49:26.972664	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	595	CHARGER
+270	CHARGER_006	1	1	2026-07-01 08:49:38.983425	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	603	CHARGER
+271	CHARGER_006	1	2	2026-07-01 08:49:38.997702	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	609	CHARGER
+272	CHARGER_007	1	2	2026-07-01 09:05:34.154951	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	617	CHARGER
+273	CHARGER_01	1	1	2026-07-01 09:05:52.17037	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	623	CHARGER
+274	CP_001	1	1	2026-07-01 09:05:58.109998	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	627	CHARGER
+275	CHARGER_007	1	1	2026-07-01 09:06:04.079442	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	612	CHARGER
+276	CHARGER_005	1	1	2026-07-01 09:06:07.15973	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	614	CHARGER
+277	CHARGER_005	1	2	2026-07-01 09:06:07.181777	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	620	CHARGER
+278	CHARGER_004	1	2	2026-07-01 09:06:10.243594	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	622	CHARGER
+279	CP_TEST_LOCATION	1	1	2026-07-01 09:06:19.170295	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	621	CHARGER
+280	CHARGER_003	1	1	2026-07-01 09:06:43.244524	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	616	CHARGER
+281	adasd	1	1	2026-07-01 09:06:46.287557	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	619	CHARGER
+282	CHARGER_01	1	2	2026-07-01 09:06:52.464523	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	629	CHARGER
+283	CHARGER_007	1	2	2026-07-01 09:07:04.194298	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	617	CHARGER
+284	CHARGER_005	1	2	2026-07-01 09:07:07.292811	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	620	CHARGER
+285	CHARGER_003	1	2	2026-07-01 09:07:13.326369	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	624	CHARGER
+286	adasd	1	1	2026-07-01 09:07:16.350555	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	619	CHARGER
+287	CHARGER_01	1	2	2026-07-01 09:07:22.519529	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	629	CHARGER
+288	CP_001	1	1	2026-07-01 09:07:28.369972	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	627	CHARGER
+289	CP_001	1	2	2026-07-01 09:07:28.387346	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	631	CHARGER
+290	adasd	1	2	2026-07-01 09:07:46.418352	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	626	CHARGER
+291	CHARGER_01	1	1	2026-07-01 09:07:52.546556	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	623	CHARGER
+292	CHARGER_005	1	1	2026-07-01 09:08:07.391168	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	614	CHARGER
+293	CHARGER_01	1	2	2026-07-01 09:08:22.624445	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	629	CHARGER
+294	CHARGER_004	1	2	2026-07-01 09:08:40.503259	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	622	CHARGER
+295	CHARGER_003	1	2	2026-07-01 09:08:43.476656	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	624	CHARGER
+296	CHARGER_003	1	2	2026-07-01 09:08:43.492832	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	624	CHARGER
+297	CHARGER_01	1	1	2026-07-01 09:08:52.654736	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	623	CHARGER
+298	CHARGER_005	1	1	2026-07-01 09:09:07.496203	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	614	CHARGER
+299	CP_TEST_LOCATION	1	2	2026-07-01 09:09:19.492395	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	628	CHARGER
+300	C0012	1	1	2026-07-01 09:09:25.531761	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	625	CHARGER
+301	CHARGER_006	1	1	2026-07-01 09:09:34.727831	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	613	CHARGER
+302	CHARGER_004	1	2	2026-07-01 09:09:40.587402	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	622	CHARGER
+303	CHARGER_003	1	1	2026-07-01 09:09:43.569771	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	616	CHARGER
+304	CHARGER_01	1	2	2026-07-01 09:09:52.762383	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	629	CHARGER
+305	CHARGER_007	1	1	2026-07-01 09:10:04.5037	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	612	CHARGER
+306	CHARGER_007	1	2	2026-07-01 09:10:04.51915	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	617	CHARGER
+307	CHARGER_006	1	1	2026-07-01 09:10:04.781894	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	613	CHARGER
+308	CHARGER_005	1	1	2026-07-01 09:10:07.586804	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	614	CHARGER
+309	CHARGER_003	1	1	2026-07-01 09:10:13.621074	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	616	CHARGER
+310	CP_TEST_LOCATION	1	2	2026-07-01 09:10:19.588856	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	628	CHARGER
+311	CHARGER_01	1	1	2026-07-01 09:10:22.787693	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	623	CHARGER
+312	CP_001	1	1	2026-07-01 09:10:28.722374	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	627	CHARGER
+313	CHARGER_003	1	1	2026-07-01 09:15:04.104018	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	632	CHARGER
+314	CHARGER_003	1	2	2026-07-01 09:15:04.12267	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	636	CHARGER
+315	CHARGER_005	1	1	2026-07-01 09:15:09.491534	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	634	CHARGER
+316	CHARGER_005	1	1	2026-07-01 09:15:09.507184	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	634	CHARGER
+317	CP_001	1	2	2026-07-01 09:15:18.528521	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	646	CHARGER
+318	CHARGER_01	1	1	2026-07-01 09:15:24.517791	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	643	CHARGER
+319	CHARGER_01	1	2	2026-07-01 09:15:24.538472	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	649	CHARGER
+320	CHARGER_003	1	1	2026-07-01 09:15:34.150664	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	632	CHARGER
+321	CHARGER_005	1	1	2026-07-01 09:15:39.556274	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	634	CHARGER
+322	CHARGER_006	1	2	2026-07-01 09:15:42.562345	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	642	CHARGER
+323	CHARGER_003	1	1	2026-07-01 09:16:04.198301	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	632	CHARGER
+324	CHARGER_005	1	1	2026-07-01 09:16:39.667443	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	634	CHARGER
+325	C0012	1	1	2026-07-01 09:16:51.587783	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	641	CHARGER
+326	C0012	1	2	2026-07-01 09:16:51.609511	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	648	CHARGER
+327	CHARGER_01	1	1	2026-07-01 09:16:54.657042	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	643	CHARGER
+328	CHARGER_01	1	2	2026-07-01 09:16:54.676867	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	649	CHARGER
+329	CHARGER_004	1	2	2026-07-01 09:17:06.68556	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	638	CHARGER
+330	CHARGER_005	1	1	2026-07-01 09:17:09.705788	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	634	CHARGER
+331	CHARGER_005	1	2	2026-07-01 09:17:09.721805	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	640	CHARGER
+332	adasd	1	1	2026-07-01 09:17:30.696406	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	647	CHARGER
+333	CHARGER_006	1	2	2026-07-01 09:17:42.752583	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	642	CHARGER
+334	CP_001	1	2	2026-07-01 09:17:48.750502	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	646	CHARGER
+335	CP_001	1	2	2026-07-01 09:17:48.763267	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	646	CHARGER
+336	CP_TEST_LOCATION	1	1	2026-07-01 09:17:57.676208	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	645	CHARGER
+337	CP_TEST_LOCATION	1	2	2026-07-01 09:17:57.695221	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	650	CHARGER
+338	CHARGER_004	1	1	2026-07-01 09:18:06.764273	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	633	CHARGER
+339	CHARGER_005	1	1	2026-07-01 09:18:09.795895	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	634	CHARGER
+340	C0012	1	1	2026-07-01 09:18:21.744273	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	641	CHARGER
+341	CHARGER_01	1	1	2026-07-01 09:18:24.797651	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	643	CHARGER
+342	adasd	1	1	2026-07-01 09:18:30.786366	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	647	CHARGER
+343	CHARGER_003	1	2	2026-07-01 09:18:34.456989	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	636	CHARGER
+344	CHARGER_006	1	2	2026-07-01 09:18:42.861708	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	642	CHARGER
+345	CP_001	1	1	2026-07-01 09:18:48.827781	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	639	CHARGER
+346	CHARGER_01	1	1	2026-07-01 09:18:54.8357	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	643	CHARGER
+347	adasd	1	2	2026-07-01 09:19:00.841523	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	651	CHARGER
+348	CHARGER_003	1	2	2026-07-01 09:19:04.498387	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	636	CHARGER
+349	CHARGER_005	1	1	2026-07-01 09:19:09.888091	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	634	CHARGER
+350	C0012	1	1	2026-07-01 09:19:21.82539	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	641	CHARGER
+351	C0012	1	2	2026-07-01 09:19:21.840457	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	648	CHARGER
+352	adasd	1	2	2026-07-01 09:19:30.894877	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	651	CHARGER
+353	CHARGER_004	1	2	2026-07-01 09:19:36.908278	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	638	CHARGER
+354	CHARGER_005	1	1	2026-07-01 09:19:39.925787	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	634	CHARGER
+355	CHARGER_007	1	2	2026-07-01 09:19:45.914689	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	644	CHARGER
+356	CP_TEST_LOCATION	1	2	2026-07-01 09:19:57.860508	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	650	CHARGER
+357	CHARGER_003	1	1	2026-07-01 09:24:32.779361	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	652	CHARGER
+358	CHARGER_004	1	2	2026-07-01 09:24:35.439764	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	658	CHARGER
+359	CHARGER_005	1	2	2026-07-01 09:24:38.456839	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	660	CHARGER
+360	CHARGER_007	1	2	2026-07-01 09:24:44.451818	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	664	CHARGER
+361	CP_001	1	1	2026-07-01 09:24:47.394991	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	659	CHARGER
+362	adasd	1	1	2026-07-01 09:24:59.430756	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	667	CHARGER
+363	CHARGER_007	1	1	2026-07-01 09:25:14.474799	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	657	CHARGER
+364	CHARGER_003	1	2	2026-07-01 09:25:32.886824	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	656	CHARGER
+365	CHARGER_003	1	2	2026-07-01 09:25:32.899285	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	656	CHARGER
+366	CHARGER_004	1	2	2026-07-01 09:25:35.508303	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	658	CHARGER
+367	CHARGER_007	1	2	2026-07-01 09:25:44.525967	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	664	CHARGER
+368	C0012	1	2	2026-07-01 09:25:50.539433	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	668	CHARGER
+369	C0012	1	2	2026-07-01 09:25:50.548659	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	668	CHARGER
+370	CHARGER_01	1	2	2026-07-01 09:25:53.518414	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	669	CHARGER
+371	CP_TEST_LOCATION	1	2	2026-07-01 09:25:56.497801	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	670	CHARGER
+372	CHARGER_003	1	1	2026-07-01 09:26:02.915998	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	652	CHARGER
+373	CHARGER_005	1	2	2026-07-01 09:26:08.606661	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	660	CHARGER
+374	CP_001	1	2	2026-07-01 09:26:17.542104	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	666	CHARGER
+375	C0012	1	1	2026-07-01 09:26:20.579187	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	661	CHARGER
+376	C0012	1	2	2026-07-01 09:26:20.59519	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	668	CHARGER
+377	CHARGER_01	1	2	2026-07-01 09:26:23.555944	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	669	CHARGER
+378	CP_TEST_LOCATION	1	2	2026-07-01 09:26:26.540467	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	670	CHARGER
+379	CHARGER_005	1	1	2026-07-01 09:26:38.635772	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	654	CHARGER
+380	CHARGER_01	1	1	2026-07-01 09:27:23.625233	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	663	CHARGER
+381	CHARGER_01	1	2	2026-07-01 09:27:23.637815	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	669	CHARGER
+382	CP_TEST_LOCATION	1	1	2026-07-01 09:27:26.60854	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	665	CHARGER
+383	adasd	1	2	2026-07-01 09:27:29.67079	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	671	CHARGER
+384	C0012	1	1	2026-07-01 09:27:50.69951	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	661	CHARGER
+385	CP_TEST_LOCATION	1	2	2026-07-01 09:27:56.662895	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	670	CHARGER
+386	adasd	1	2	2026-07-01 09:27:59.725574	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	671	CHARGER
+387	CHARGER_003	1	2	2026-07-01 09:28:03.103104	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	656	CHARGER
+388	C0012	1	2	2026-07-01 09:28:20.743872	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	668	CHARGER
+389	CHARGER_01	1	1	2026-07-01 09:28:23.701218	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	663	CHARGER
+390	CHARGER_01	1	1	2026-07-01 09:28:23.707946	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	663	CHARGER
+391	CHARGER_003	1	1	2026-07-01 09:28:33.143236	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	652	CHARGER
+392	CHARGER_007	1	1	2026-07-01 09:28:44.740914	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	657	CHARGER
+393	CP_001	1	1	2026-07-01 09:28:47.708658	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	659	CHARGER
+394	C0012	1	2	2026-07-01 09:28:50.77966	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	668	CHARGER
+395	CHARGER_01	1	1	2026-07-01 09:28:53.74399	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	663	CHARGER
+396	CHARGER_01	1	2	2026-07-01 09:28:53.75649	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	669	CHARGER
+397	CHARGER_003	1	1	2026-07-01 09:29:03.176624	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	652	CHARGER
+398	CHARGER_006	1	2	2026-07-01 09:29:11.809549	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	662	CHARGER
+399	CP_TEST_LOCATION	1	1	2026-07-01 09:29:26.767357	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	665	CHARGER
+400	adasd	1	2	2026-07-01 09:29:29.86298	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	671	CHARGER
+401	CP_TEST_LOCATION	1	1	2026-07-01 09:33:01.747441	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	673	CHARGER
+402	CHARGER_007	1	1	2026-07-01 09:33:13.792619	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	679	CHARGER
+403	adasd	1	2	2026-07-01 09:33:29.193775	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	676	CHARGER
+404	C0012	1	1	2026-07-01 09:33:37.782307	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	675	CHARGER
+405	C0012	1	1	2026-07-01 09:33:37.790175	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	675	CHARGER
+406	CHARGER_006	1	2	2026-07-01 09:33:46.811874	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	688	CHARGER
+407	CP_001	1	2	2026-07-01 09:34:10.843281	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	684	CHARGER
+408	CP_001	1	2	2026-07-01 09:34:10.854969	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	684	CHARGER
+409	CHARGER_003	1	1	2026-07-01 09:34:25.844706	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	687	CHARGER
+410	C0012	1	2	2026-07-01 09:34:37.874385	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	682	CHARGER
+411	CHARGER_007	1	1	2026-07-01 09:34:43.908443	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	679	CHARGER
+412	CHARGER_005	1	1	2026-07-01 09:34:49.926771	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	683	CHARGER
+413	CHARGER_005	1	2	2026-07-01 09:34:49.944052	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	689	CHARGER
+414	CHARGER_004	1	2	2026-07-01 09:34:52.899552	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	690	CHARGER
+415	CHARGER_003	1	1	2026-07-01 09:34:55.888331	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	687	CHARGER
+416	CHARGER_01	1	2	2026-07-01 09:35:04.985975	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	680	CHARGER
+417	C0012	1	1	2026-07-01 09:35:07.899803	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	675	CHARGER
+418	adasd	1	1	2026-07-01 09:35:29.346215	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	672	CHARGER
+419	adasd	1	2	2026-07-01 09:35:29.359772	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	676	CHARGER
+420	adasd	1	2	2026-07-01 09:35:29.367324	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	676	CHARGER
+421	CHARGER_01	1	1	2026-07-01 09:35:35.007391	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	674	CHARGER
+422	C0012	1	1	2026-07-01 09:35:37.939796	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	675	CHARGER
+423	C0012	1	1	2026-07-01 09:35:37.947282	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	675	CHARGER
+424	CHARGER_007	1	1	2026-07-01 09:35:44.003559	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	679	CHARGER
+425	CHARGER_005	1	1	2026-07-01 09:35:50.021417	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	683	CHARGER
+426	CHARGER_005	1	2	2026-07-01 09:35:50.038354	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	689	CHARGER
+427	CHARGER_003	1	2	2026-07-01 09:35:55.986017	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	691	CHARGER
+428	CHARGER_006	1	1	2026-07-01 09:36:16.99421	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	681	CHARGER
+429	CHARGER_005	1	1	2026-07-01 09:36:20.064823	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	683	CHARGER
+430	CHARGER_004	1	2	2026-07-01 09:36:23.01434	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	690	CHARGER
+431	CHARGER_003	1	2	2026-07-01 09:36:26.014594	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	691	CHARGER
+432	CP_TEST_LOCATION	1	1	2026-07-01 09:36:32.039442	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	673	CHARGER
+433	C0012	1	1	2026-07-01 09:36:38.018959	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	675	CHARGER
+434	C0012	1	2	2026-07-01 09:36:38.031488	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	682	CHARGER
+435	C0012	1	2	2026-07-01 09:36:38.039121	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	682	CHARGER
+436	CHARGER_007	1	1	2026-07-01 09:36:44.088263	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	679	CHARGER
+437	CHARGER_006	1	2	2026-07-01 09:36:47.042606	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	688	CHARGER
+438	adasd	1	2	2026-07-01 09:36:59.457265	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	676	CHARGER
+439	CP_001	1	1	2026-07-01 09:37:11.069448	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	677	CHARGER
+440	CHARGER_004	1	2	2026-07-01 09:37:23.095232	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	690	CHARGER
+441	CHARGER_003	1	2	2026-07-01 09:37:26.108865	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	691	CHARGER
+442	adasd	1	1	2026-07-01 09:37:29.478801	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	672	CHARGER
+443	adasd	1	2	2026-07-01 09:37:29.492174	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	676	CHARGER
+444	CP_001	1	1	2026-07-01 09:37:41.113816	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	677	CHARGER
+445	CHARGER_006	1	1	2026-07-01 09:37:47.097245	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	681	CHARGER
+446	CHARGER_003	1	2	2026-07-01 10:43:20.162382	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	700	CHARGER
+447	CHARGER_004	1	2	2026-07-01 10:43:23.113139	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	702	CHARGER
+448	CHARGER_006	1	1	2026-07-01 10:43:29.141796	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	699	CHARGER
+449	C0012	1	1	2026-07-01 10:43:38.126706	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	705	CHARGER
+450	CHARGER_003	1	1	2026-07-01 10:43:50.176364	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	694	CHARGER
+451	CHARGER_005	1	1	2026-07-01 10:43:56.137052	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	697	CHARGER
+452	C0012	1	1	2026-07-01 10:44:08.193168	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	705	CHARGER
+453	C0012	1	2	2026-07-01 10:44:08.211455	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	710	CHARGER
+454	adasd	1	2	2026-07-01 10:44:17.301783	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	698	CHARGER
+455	CHARGER_003	1	2	2026-07-01 10:44:20.255768	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	700	CHARGER
+456	CHARGER_004	1	2	2026-07-01 10:44:23.220677	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	702	CHARGER
+457	CHARGER_005	1	1	2026-07-01 10:44:26.193012	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	697	CHARGER
+458	CHARGER_007	1	2	2026-07-01 10:44:32.309908	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	708	CHARGER
+459	CHARGER_006	1	1	2026-07-01 10:44:59.283712	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	699	CHARGER
+460	CHARGER_007	1	2	2026-07-01 10:45:02.365059	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	708	CHARGER
+461	CP_001	1	1	2026-07-01 10:45:05.263786	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	703	CHARGER
+462	CHARGER_01	1	2	2026-07-01 10:45:11.236983	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	711	CHARGER
+463	adasd	1	2	2026-07-01 10:45:17.409386	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	698	CHARGER
+464	C0012	1	2	2026-07-01 10:45:38.364888	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	710	CHARGER
+465	C0012	1	2	2026-07-01 10:46:08.41281	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	710	CHARGER
+466	CP_TEST_LOCATION	1	2	2026-07-01 10:46:15.121941	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	696	CHARGER
+467	CHARGER_004	1	1	2026-07-01 10:46:23.403411	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	695	CHARGER
+468	C0012	1	1	2026-07-01 10:46:38.447462	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	705	CHARGER
+469	CHARGER_004	1	1	2026-07-01 10:46:53.456927	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	695	CHARGER
+470	C0012	1	2	2026-07-01 10:47:08.520286	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	710	CHARGER
+471	CHARGER_003	1	1	2026-07-01 10:47:20.5487	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	694	CHARGER
+472	CHARGER_006	1	2	2026-07-01 10:47:29.546258	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	706	CHARGER
+473	CHARGER_007	1	1	2026-07-01 10:47:32.602164	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	701	CHARGER
+474	CHARGER_003	1	2	2026-07-01 10:47:50.609895	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	700	CHARGER
+475	CHARGER_004	1	2	2026-07-01 10:47:53.570194	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	702	CHARGER
+476	CP_001	1	1	2026-07-01 10:48:05.559131	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	703	CHARGER
+477	CP_001	1	2	2026-07-01 10:48:05.573014	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	709	CHARGER
+478	CHARGER_007	1	2	2026-07-01 11:55:42.707724	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	728	CHARGER
+479	CHARGER_004	1	1	2026-07-01 11:55:51.676593	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	727	CHARGER
+480	CHARGER_003	1	1	2026-07-01 11:55:55.497609	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	712	CHARGER
+481	CP_TEST_LOCATION	1	2	2026-07-01 11:56:00.748505	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	720	CHARGER
+482	CP_001	1	2	2026-07-01 11:56:09.775905	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	726	CHARGER
+483	CHARGER_01	1	2	2026-07-01 11:56:33.80027	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	722	CHARGER
+484	C0012	1	1	2026-07-01 11:56:36.772082	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	717	CHARGER
+485	CP_001	1	1	2026-07-01 11:56:39.818148	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	719	CHARGER
+486	CP_001	1	2	2026-07-01 11:56:39.835556	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	726	CHARGER
+487	CP_TEST_LOCATION	1	1	2026-07-01 11:57:00.826029	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	714	CHARGER
+488	CHARGER_006	1	1	2026-07-01 11:57:15.786376	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	723	CHARGER
+489	CHARGER_006	1	1	2026-07-01 11:57:15.801515	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	723	CHARGER
+490	CHARGER_005	1	2	2026-07-01 11:57:18.764717	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	730	CHARGER
+491	CHARGER_004	1	1	2026-07-01 11:57:21.805948	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	727	CHARGER
+492	CHARGER_004	1	2	2026-07-01 11:57:21.818845	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	731	CHARGER
+493	CHARGER_004	1	2	2026-07-01 11:57:21.830129	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	731	CHARGER
+494	CP_TEST_LOCATION	1	2	2026-07-01 11:57:30.874875	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	720	CHARGER
+495	CP_001	1	1	2026-07-01 11:57:39.913407	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	719	CHARGER
+496	CHARGER_005	1	1	2026-07-01 11:57:48.800001	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	725	CHARGER
+497	CHARGER_003	1	1	2026-07-01 11:57:55.680419	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	712	CHARGER
+498	CP_TEST_LOCATION	1	2	2026-07-01 11:58:00.912452	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	720	CHARGER
+499	CHARGER_007	1	2	2026-07-01 11:58:12.915823	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	728	CHARGER
+500	CHARGER_01	1	2	2026-07-01 11:58:33.970822	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	722	CHARGER
+501	adasd	1	1	2026-07-01 11:58:58.059743	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	713	CHARGER
+502	adasd	1	2	2026-07-01 11:58:58.070777	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	718	CHARGER
+503	CP_TEST_LOCATION	1	1	2026-07-01 11:59:00.989754	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	714	CHARGER
+504	CHARGER_005	1	1	2026-07-01 11:59:18.929843	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	725	CHARGER
+505	adasd	1	1	2026-07-01 11:59:28.087252	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	713	CHARGER
+506	CHARGER_01	1	1	2026-07-01 11:59:34.038936	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	715	CHARGER
+507	C0012	1	2	2026-07-01 11:59:37.012462	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	724	CHARGER
+508	CHARGER_004	1	2	2026-07-01 11:59:52.026053	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	731	CHARGER
+509	CP_TEST_LOCATION	1	2	2026-07-01 12:00:01.079416	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	720	CHARGER
+510	CHARGER_01	1	1	2026-07-01 12:00:04.077492	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	715	CHARGER
+511	CHARGER_007	1	1	2026-07-01 12:00:13.168511	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	721	CHARGER
+512	CHARGER_006	1	1	2026-07-01 12:22:28.54128	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	733	CHARGER
+513	CHARGER_005	1	1	2026-07-01 12:22:31.598686	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	734	CHARGER
+514	CP_TEST_LOCATION	1	1	2026-07-01 12:22:43.482936	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	741	CHARGER
+515	CHARGER_01	1	1	2026-07-01 12:22:46.505586	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	743	CHARGER
+516	CHARGER_005	1	1	2026-07-01 12:23:01.639773	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	734	CHARGER
+517	CHARGER_005	1	2	2026-07-01 12:23:01.660735	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	740	CHARGER
+518	adasd	1	1	2026-07-01 12:23:10.535748	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	739	CHARGER
+519	adasd	1	1	2026-07-01 12:23:10.557736	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	739	CHARGER
+520	C0012	1	2	2026-07-01 12:23:19.692822	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	750	CHARGER
+521	CHARGER_005	1	1	2026-07-01 12:23:31.690097	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	734	CHARGER
+522	CHARGER_004	1	1	2026-07-01 12:23:34.645006	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	735	CHARGER
+523	adasd	1	1	2026-07-01 12:23:40.581655	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	739	CHARGER
+524	CP_TEST_LOCATION	1	2	2026-07-01 12:23:43.602392	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	748	CHARGER
+525	CHARGER_007	1	1	2026-07-01 12:23:56.265091	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	732	CHARGER
+526	CHARGER_006	1	1	2026-07-01 12:23:58.650837	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	733	CHARGER
+527	adasd	1	1	2026-07-01 12:24:10.664793	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	739	CHARGER
+528	CHARGER_01	1	2	2026-07-01 12:24:16.653984	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	749	CHARGER
+529	C0012	1	2	2026-07-01 12:24:19.765101	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	750	CHARGER
+530	CHARGER_005	1	2	2026-07-01 12:24:31.769123	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	740	CHARGER
+531	CHARGER_004	1	1	2026-07-01 12:24:34.714207	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	735	CHARGER
+532	CHARGER_004	1	1	2026-07-01 12:24:34.726183	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	735	CHARGER
+533	adasd	1	2	2026-07-01 12:24:40.698064	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	746	CHARGER
+534	CHARGER_01	1	2	2026-07-01 12:24:46.688684	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	749	CHARGER
+535	CHARGER_005	1	2	2026-07-01 12:25:01.808998	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	740	CHARGER
+536	CHARGER_007	1	1	2026-07-01 12:25:26.36957	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	732	CHARGER
+537	CHARGER_003	1	2	2026-07-01 12:25:37.755269	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	744	CHARGER
+538	CHARGER_007	1	1	2026-07-01 12:25:56.420269	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	732	CHARGER
+539	CHARGER_004	1	1	2026-07-01 12:26:04.828378	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	735	CHARGER
+540	CHARGER_004	1	2	2026-07-01 12:26:04.847065	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	742	CHARGER
+541	CHARGER_01	1	2	2026-07-01 12:26:16.792224	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	749	CHARGER
+542	CHARGER_006	1	2	2026-07-01 12:26:28.84924	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	738	CHARGER
+543	CHARGER_005	1	1	2026-07-01 12:26:31.910451	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	734	CHARGER
+544	CHARGER_004	1	2	2026-07-01 12:26:34.866904	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	742	CHARGER
+545	adasd	1	2	2026-07-01 12:26:40.856274	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	746	CHARGER
+546	CP_TEST_LOCATION	1	2	2026-07-01 12:26:43.845265	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	748	CHARGER
+547	CHARGER_004	1	1	2026-07-01 12:27:04.889582	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	735	CHARGER
+548	adasd	1	2	2026-07-01 12:27:10.893596	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	746	CHARGER
+549	CP_TEST_LOCATION	1	1	2026-07-01 12:27:13.881029	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	741	CHARGER
+550	CHARGER_01	1	2	2026-07-01 12:27:16.8737	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	749	CHARGER
+551	CHARGER_006	1	2	2026-07-03 04:56:44.352696	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	756	CHARGER
+552	CHARGER_007	1	2	2026-07-03 04:56:45.486424	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	758	CHARGER
+553	CP_TEST_LOCATION	1	1	2026-07-03 04:56:57.574086	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	759	CHARGER
+554	CP_TEST_LOCATION	1	2	2026-07-03 04:56:57.599262	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	763	CHARGER
+555	CP_001	1	1	2026-07-03 04:57:18.457341	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	754	CHARGER
+556	CP_TEST_LOCATION	1	1	2026-07-03 04:57:27.627833	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	759	CHARGER
+557	CP_TEST_LOCATION	1	2	2026-07-03 04:57:27.650748	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	763	CHARGER
+558	CHARGER_007	1	2	2026-07-03 04:57:45.594774	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	758	CHARGER
+559	CHARGER_01	1	1	2026-07-03 04:57:54.527578	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	757	CHARGER
+560	CHARGER_01	1	1	2026-07-03 04:57:54.545532	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	757	CHARGER
+561	CHARGER_006	1	1	2026-07-03 04:58:14.405351	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	752	CHARGER
+562	C0012	1	1	2026-07-03 04:58:21.549846	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	755	CHARGER
+563	CHARGER_006	1	1	2026-07-03 04:58:44.457985	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	752	CHARGER
+564	CHARGER_006	1	2	2026-07-03 04:58:44.479518	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	756	CHARGER
+565	CP_001	1	1	2026-07-03 04:58:48.610938	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	754	CHARGER
+566	CP_001	1	2	2026-07-03 04:58:48.635783	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	760	CHARGER
+567	C0012	1	1	2026-07-03 04:58:51.61443	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	755	CHARGER
+568	CHARGER_006	1	2	2026-07-03 04:59:14.537951	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	756	CHARGER
+569	CHARGER_007	1	2	2026-07-03 04:59:15.754927	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	758	CHARGER
+570	CP_TEST_LOCATION	1	2	2026-07-03 04:59:27.86954	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	763	CHARGER
+571	CHARGER_007	1	2	2026-07-03 05:00:15.889392	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	758	CHARGER
+572	CHARGER_01	1	1	2026-07-03 05:00:54.860218	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	757	CHARGER
+573	adasd	1	2	2026-07-03 05:59:08.237918	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	770	CHARGER
+574	CP_001	1	1	2026-07-03 05:59:26.177506	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	775	CHARGER
+575	CHARGER_01	1	2	2026-07-03 05:59:32.254716	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	783	CHARGER
+576	CP_TEST_LOCATION	1	1	2026-07-03 05:59:36.173964	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	764	CHARGER
+577	CHARGER_004	1	1	2026-07-03 05:59:44.218205	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	767	CHARGER
+578	CHARGER_007	1	1	2026-07-03 05:59:53.2679	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	773	CHARGER
+579	CHARGER_007	1	2	2026-07-03 05:59:53.283993	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	780	CHARGER
+580	C0012	1	1	2026-07-03 05:59:59.498025	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	777	CHARGER
+581	C0012	1	2	2026-07-03 05:59:59.515079	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	782	CHARGER
+582	CHARGER_005	1	2	2026-07-03 06:00:17.349934	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	776	CHARGER
+583	CP_001	1	2	2026-07-03 06:00:26.27934	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	781	CHARGER
+584	CP_001	1	2	2026-07-03 06:00:26.292499	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	781	CHARGER
+585	CHARGER_007	1	2	2026-07-03 06:00:53.370521	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	780	CHARGER
+586	CHARGER_004	1	1	2026-07-03 06:01:14.371054	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	767	CHARGER
+587	CHARGER_004	1	2	2026-07-03 06:01:14.385086	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	774	CHARGER
+588	CP_001	1	1	2026-07-03 06:01:26.353287	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	775	CHARGER
+589	CHARGER_01	1	2	2026-07-03 06:01:32.438531	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	783	CHARGER
+590	CHARGER_004	1	1	2026-07-03 06:01:44.421423	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	767	CHARGER
+591	CHARGER_006	1	2	2026-07-03 06:01:50.529187	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	778	CHARGER
+592	CHARGER_007	1	1	2026-07-03 06:01:53.446808	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	773	CHARGER
+593	CHARGER_01	1	1	2026-07-03 06:02:02.468217	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	779	CHARGER
+594	adasd	1	1	2026-07-03 06:02:08.489441	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	765	CHARGER
+595	CHARGER_003	1	1	2026-07-03 06:02:11.48298	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	766	CHARGER
+596	CHARGER_007	1	1	2026-07-03 06:02:23.485154	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	773	CHARGER
+597	C0012	1	2	2026-07-03 06:02:29.746683	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	782	CHARGER
+598	CP_TEST_LOCATION	1	1	2026-07-03 06:02:36.454879	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	764	CHARGER
+599	CP_TEST_LOCATION	1	2	2026-07-03 06:02:36.472522	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	768	CHARGER
+600	CHARGER_005	1	2	2026-07-03 06:02:47.583051	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	776	CHARGER
+601	CHARGER_007	1	1	2026-07-03 06:02:53.556576	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	773	CHARGER
+602	CP_001	1	1	2026-07-03 06:02:56.509459	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	775	CHARGER
+603	C0012	1	2	2026-07-03 06:02:59.816047	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	782	CHARGER
+604	CHARGER_01	1	1	2026-07-03 06:03:02.574493	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	779	CHARGER
+605	CHARGER_004	1	1	2026-07-03 06:03:14.570603	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	767	CHARGER
+606	CHARGER_005	1	1	2026-07-03 06:03:17.620171	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	769	CHARGER
+607	CHARGER_006	1	2	2026-07-03 06:03:20.703603	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	778	CHARGER
+608	CHARGER_007	1	2	2026-07-03 06:03:23.615484	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	780	CHARGER
+609	CHARGER_01	1	2	2026-07-03 06:03:32.636226	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	783	CHARGER
+610	CHARGER_003	1	1	2026-07-03 08:27:20.562569	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	784	CHARGER
+611	CP_TEST_LOCATION	1	1	2026-07-03 08:27:43.72738	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	797	CHARGER
+612	CHARGER_007	1	1	2026-07-03 08:28:01.371405	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	789	CHARGER
+613	CHARGER_01	1	1	2026-07-03 08:28:10.547138	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	795	CHARGER
+614	CP_TEST_LOCATION	1	2	2026-07-03 08:28:13.793124	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	802	CHARGER
+615	adasd	1	1	2026-07-03 08:28:16.569465	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	799	CHARGER
+616	CHARGER_003	1	2	2026-07-03 08:28:20.64726	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	788	CHARGER
+617	CHARGER_007	1	2	2026-07-03 08:28:31.427152	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	796	CHARGER
+618	CHARGER_01	1	2	2026-07-03 08:28:40.616586	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	801	CHARGER
+619	CHARGER_01	1	2	2026-07-03 08:28:40.627937	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	801	CHARGER
+620	CHARGER_005	1	2	2026-07-03 08:28:55.496277	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	792	CHARGER
+621	CHARGER_01	1	2	2026-07-03 08:29:10.655193	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	801	CHARGER
+622	CP_TEST_LOCATION	1	1	2026-07-03 08:29:13.872647	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	797	CHARGER
+623	CP_TEST_LOCATION	1	2	2026-07-03 08:29:13.884754	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	802	CHARGER
+624	adasd	1	2	2026-07-03 08:29:16.683486	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	803	CHARGER
+625	CHARGER_003	1	1	2026-07-03 08:29:20.737793	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	784	CHARGER
+626	CHARGER_003	1	2	2026-07-03 08:29:20.75314	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	788	CHARGER
+627	CHARGER_005	1	1	2026-07-03 08:29:25.52381	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	786	CHARGER
+628	CHARGER_007	1	2	2026-07-03 08:29:31.520232	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	796	CHARGER
+629	CP_001	1	1	2026-07-03 08:29:34.539478	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	791	CHARGER
+630	CHARGER_006	1	1	2026-07-03 08:29:58.643076	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	787	CHARGER
+631	CHARGER_01	1	1	2026-07-03 08:30:10.73079	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	795	CHARGER
+632	CHARGER_003	1	2	2026-07-03 08:30:20.851848	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	788	CHARGER
+633	CHARGER_005	1	1	2026-07-03 08:30:25.625989	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	786	CHARGER
+634	CHARGER_006	1	1	2026-07-03 08:30:28.690189	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	787	CHARGER
+635	CHARGER_006	1	2	2026-07-03 08:30:28.704276	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	794	CHARGER
+636	CP_001	1	2	2026-07-03 08:30:34.645765	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	798	CHARGER
+637	CHARGER_01	1	2	2026-07-03 08:30:40.798036	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	801	CHARGER
+638	CHARGER_004	1	1	2026-07-03 08:30:52.716684	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	785	CHARGER
+639	CHARGER_004	1	2	2026-07-03 08:30:52.733602	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	790	CHARGER
+640	CHARGER_007	1	1	2026-07-03 08:31:01.678862	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	789	CHARGER
+641	CHARGER_007	1	2	2026-07-03 08:31:01.693206	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	796	CHARGER
+642	C0012	1	1	2026-07-03 08:31:08.064453	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	793	CHARGER
+643	CP_TEST_LOCATION	1	1	2026-07-03 08:31:14.021603	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	797	CHARGER
+644	CP_TEST_LOCATION	1	1	2026-07-03 08:31:14.03432	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	797	CHARGER
+645	CP_001	1	2	2026-07-03 08:31:34.716521	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	798	CHARGER
+646	CP_001	1	2	2026-07-03 08:31:34.731893	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	798	CHARGER
+647	CHARGER_003	1	1	2026-07-03 08:31:50.965939	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	784	CHARGER
+648	CHARGER_003	1	2	2026-07-03 08:31:50.978798	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	788	CHARGER
+649	CHARGER_003	1	2	2026-07-03 08:31:50.99272	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	788	CHARGER
+650	CP_001	1	1	2026-07-03 08:32:04.759019	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	791	CHARGER
+651	CHARGER_004	1	2	2026-07-03 08:33:29.281174	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	812	CHARGER
+652	adasd	1	1	2026-07-03 08:33:35.274783	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	809	CHARGER
+653	CHARGER_01	1	1	2026-07-03 08:33:41.2915	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	813	CHARGER
+654	CHARGER_01	1	2	2026-07-03 08:33:41.304925	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	820	CHARGER
+655	CHARGER_005	1	1	2026-07-03 08:33:56.358245	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	805	CHARGER
+656	adasd	1	2	2026-07-03 08:34:05.334472	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	816	CHARGER
+657	CHARGER_01	1	1	2026-07-03 08:34:11.331241	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	813	CHARGER
+658	C0012	1	1	2026-07-03 08:34:14.324645	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	815	CHARGER
+659	CP_TEST_LOCATION	1	1	2026-07-03 08:34:38.356895	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	811	CHARGER
+660	CHARGER_006	1	2	2026-07-03 08:34:53.783088	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	808	CHARGER
+661	CHARGER_003	1	1	2026-07-03 08:35:02.39683	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	807	CHARGER
+662	adasd	1	2	2026-07-03 08:35:05.429467	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	816	CHARGER
+663	CP_TEST_LOCATION	1	1	2026-07-03 08:35:08.400802	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	811	CHARGER
+664	CHARGER_01	1	2	2026-07-03 08:35:11.434836	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	820	CHARGER
+665	C0012	1	2	2026-07-03 08:35:14.442675	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	821	CHARGER
+666	CP_001	1	1	2026-07-03 08:35:17.493432	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	817	CHARGER
+667	CHARGER_006	1	1	2026-07-03 08:35:23.834777	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	804	CHARGER
+668	CHARGER_003	1	2	2026-07-03 08:35:32.450314	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	814	CHARGER
+669	CHARGER_01	1	1	2026-07-03 08:35:41.470204	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	813	CHARGER
+670	C0012	1	2	2026-07-03 08:35:44.490433	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	821	CHARGER
+671	CHARGER_007	1	1	2026-07-03 08:35:50.48439	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	819	CHARGER
+672	CHARGER_007	1	2	2026-07-03 08:35:50.501191	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	823	CHARGER
+673	CHARGER_005	1	2	2026-07-03 08:35:56.613119	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	810	CHARGER
+674	CHARGER_004	1	1	2026-07-03 08:35:59.476459	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	806	CHARGER
+675	CP_TEST_LOCATION	1	2	2026-07-03 08:36:08.480225	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	818	CHARGER
+676	CP_001	1	1	2026-07-03 08:36:17.601629	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	817	CHARGER
+677	CHARGER_006	1	1	2026-07-03 08:36:23.950617	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	804	CHARGER
+678	CHARGER_003	1	1	2026-07-03 08:36:32.554584	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	807	CHARGER
+679	adasd	1	1	2026-07-03 08:36:35.59782	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	809	CHARGER
+680	adasd	1	2	2026-07-03 08:36:35.608728	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	816	CHARGER
+681	CP_TEST_LOCATION	1	2	2026-07-03 08:36:38.523425	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	818	CHARGER
+682	CHARGER_01	1	2	2026-07-03 08:36:41.556914	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	820	CHARGER
+683	CHARGER_01	1	2	2026-07-03 08:36:41.569489	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	820	CHARGER
+684	CP_001	1	1	2026-07-03 08:36:47.656395	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	817	CHARGER
+685	CHARGER_007	1	1	2026-07-03 08:36:50.564994	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	819	CHARGER
+686	CHARGER_003	1	2	2026-07-03 08:37:02.575576	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	814	CHARGER
+687	adasd	1	2	2026-07-03 08:37:05.643475	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	816	CHARGER
+688	CHARGER_01	1	2	2026-07-03 08:37:11.606242	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	820	CHARGER
+689	C0012	1	2	2026-07-03 08:37:14.614013	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	821	CHARGER
+690	CHARGER_007	1	2	2026-07-03 08:37:20.609197	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	823	CHARGER
+691	CHARGER_006	1	2	2026-07-03 08:37:24.027741	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	808	CHARGER
+692	CHARGER_005	1	2	2026-07-03 08:37:26.770072	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	810	CHARGER
+693	CHARGER_003	1	2	2026-07-03 08:37:32.618061	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	814	CHARGER
+694	CP_TEST_LOCATION	1	1	2026-07-03 08:37:38.599985	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	811	CHARGER
+695	CHARGER_007	1	1	2026-07-03 08:37:50.634348	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	819	CHARGER
+696	CHARGER_007	1	2	2026-07-03 08:37:50.644035	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	823	CHARGER
+697	CHARGER_005	1	1	2026-07-03 08:37:56.807536	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	805	CHARGER
+698	CHARGER_004	1	2	2026-07-03 08:37:59.642366	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	812	CHARGER
+699	CP_TEST_LOCATION	1	1	2026-07-03 09:50:42.976816	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	827	CHARGER
+700	CHARGER_01	1	1	2026-07-03 09:50:45.929898	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	829	CHARGER
+701	CHARGER_005	1	1	2026-07-03 09:51:00.926978	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	839	CHARGER
+702	CHARGER_005	1	2	2026-07-03 09:51:00.942977	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	843	CHARGER
+703	CHARGER_005	1	2	2026-07-03 09:51:00.955354	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	843	CHARGER
+704	CHARGER_007	1	1	2026-07-03 09:51:24.989606	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	835	CHARGER
+705	CHARGER_005	1	2	2026-07-03 09:51:30.979853	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	843	CHARGER
+706	CHARGER_004	1	1	2026-07-03 09:51:35.434238	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	824	CHARGER
+707	CP_TEST_LOCATION	1	1	2026-07-03 09:51:43.064876	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	827	CHARGER
+708	CHARGER_01	1	2	2026-07-03 09:51:46.03083	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	836	CHARGER
+709	CHARGER_01	1	2	2026-07-03 09:51:46.040364	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	836	CHARGER
+710	CHARGER_006	1	2	2026-07-03 09:51:58.019327	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	842	CHARGER
+711	CHARGER_005	1	1	2026-07-03 09:52:01.016481	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	839	CHARGER
+712	CHARGER_003	1	1	2026-07-03 09:52:07.111694	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	825	CHARGER
+713	CP_TEST_LOCATION	1	1	2026-07-03 09:52:13.108812	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	827	CHARGER
+714	CHARGER_006	1	2	2026-07-03 09:52:28.076841	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	842	CHARGER
+715	CHARGER_003	1	2	2026-07-03 09:52:37.159536	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	830	CHARGER
+716	adasd	1	1	2026-07-03 09:52:40.11187	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	826	CHARGER
+717	adasd	1	2	2026-07-03 09:52:40.123464	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	832	CHARGER
+718	CP_TEST_LOCATION	1	1	2026-07-03 09:52:43.141409	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	827	CHARGER
+719	C0012	1	1	2026-07-03 09:52:49.105725	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	831	CHARGER
+720	CP_001	1	2	2026-07-03 09:52:52.133523	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	840	CHARGER
+721	CHARGER_007	1	1	2026-07-03 09:52:55.111079	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	835	CHARGER
+722	CHARGER_005	1	2	2026-07-03 09:53:01.245874	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	843	CHARGER
+723	CHARGER_004	1	1	2026-07-03 09:53:05.548904	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	824	CHARGER
+724	CHARGER_01	1	2	2026-07-03 09:53:16.131327	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	836	CHARGER
+725	CHARGER_007	1	2	2026-07-03 09:53:25.157448	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	841	CHARGER
+726	CHARGER_003	1	1	2026-07-03 09:53:37.211831	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	825	CHARGER
+727	CHARGER_003	1	2	2026-07-03 09:53:37.223429	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	830	CHARGER
+728	CHARGER_01	1	1	2026-07-03 09:53:46.163664	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	829	CHARGER
+729	CHARGER_005	1	2	2026-07-03 09:54:01.299269	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	843	CHARGER
+730	CHARGER_004	1	1	2026-07-03 09:54:05.632715	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	824	CHARGER
+731	CP_001	1	1	2026-07-03 09:54:52.294096	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	833	CHARGER
+732	CHARGER_005	1	1	2026-07-03 09:55:01.367341	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	839	CHARGER
+733	CHARGER_004	1	2	2026-07-03 09:55:05.718936	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	828	CHARGER
+734	adasd	1	2	2026-07-03 09:55:10.320991	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	832	CHARGER
+735	CHARGER_01	1	1	2026-07-03 09:55:16.284011	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	829	CHARGER
+736	CP_001	1	2	2026-07-03 09:55:22.339556	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	840	CHARGER
+737	CP_TEST_LOCATION	1	2	2026-07-03 11:04:01.608749	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	849	CHARGER
+738	C0012	1	1	2026-07-03 11:04:03.107984	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	846	CHARGER
+739	C0012	1	2	2026-07-03 11:04:03.137606	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	852	CHARGER
+740	CHARGER_006	1	1	2026-07-03 11:04:11.78769	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	851	CHARGER
+741	CHARGER_003	1	1	2026-07-03 11:04:20.738771	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	857	CHARGER
+742	CP_001	1	1	2026-07-03 11:04:35.774788	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	847	CHARGER
+743	CP_001	1	1	2026-07-03 11:04:35.797315	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	847	CHARGER
+744	CHARGER_007	1	2	2026-07-03 11:04:38.779881	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	856	CHARGER
+745	CHARGER_007	1	2	2026-07-03 11:04:38.804187	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	856	CHARGER
+746	CHARGER_006	1	1	2026-07-03 11:04:41.833358	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	851	CHARGER
+747	adasd	1	2	2026-07-03 11:04:53.736577	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	863	CHARGER
+748	CP_TEST_LOCATION	1	2	2026-07-03 11:05:02.056789	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	849	CHARGER
+749	C0012	1	2	2026-07-03 11:05:03.230723	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	852	CHARGER
+750	CP_001	1	2	2026-07-03 11:05:05.836111	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	854	CHARGER
+751	CHARGER_006	1	1	2026-07-03 11:05:11.888447	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	851	CHARGER
+752	adasd	1	2	2026-07-03 11:05:23.786149	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	863	CHARGER
+753	CHARGER_006	1	1	2026-07-03 11:05:41.944463	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	851	CHARGER
+754	CHARGER_006	1	2	2026-07-03 11:05:41.969527	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	858	CHARGER
+755	adasd	1	2	2026-07-03 11:05:53.83571	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	863	CHARGER
+756	CHARGER_005	1	2	2026-07-03 11:06:14.90068	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	860	CHARGER
+757	CHARGER_004	1	1	2026-07-03 11:06:17.819231	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	855	CHARGER
+758	CHARGER_005	1	2	2026-07-03 11:06:44.947747	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	860	CHARGER
+759	CHARGER_004	1	2	2026-07-03 11:06:47.892267	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	861	CHARGER
+760	adasd	1	1	2026-07-03 11:06:53.934553	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	859	CHARGER
+761	CHARGER_01	1	1	2026-07-03 11:07:02.551732	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	845	CHARGER
+762	CHARGER_01	1	2	2026-07-03 11:07:02.586803	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	850	CHARGER
+763	CHARGER_01	1	2	2026-07-03 11:07:02.608638	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	850	CHARGER
+764	CHARGER_004	1	1	2026-07-03 11:07:17.930724	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	855	CHARGER
+765	CHARGER_01	1	2	2026-07-03 11:07:32.634677	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	850	CHARGER
+766	C0012	1	2	2026-07-03 11:07:33.49662	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	852	CHARGER
+767	CP_001	1	1	2026-07-03 11:07:36.057612	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	847	CHARGER
+768	CHARGER_006	1	2	2026-07-03 11:07:42.157858	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	858	CHARGER
+769	CHARGER_004	1	1	2026-07-03 11:07:47.988351	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	855	CHARGER
+770	CHARGER_003	1	1	2026-07-03 11:07:51.085471	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	857	CHARGER
+771	CHARGER_003	1	2	2026-07-03 11:07:51.102336	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	862	CHARGER
+772	C0012	1	1	2026-07-03 11:08:03.525207	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	846	CHARGER
+773	C0012	1	2	2026-07-03 11:08:03.556452	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	852	CHARGER
+774	CHARGER_005	1	1	2026-07-03 11:08:15.078656	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	853	CHARGER
+775	adasd	1	1	2026-07-03 11:08:24.068048	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	859	CHARGER
+776	adasd	1	2	2026-07-03 11:08:24.088708	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	863	CHARGER
+777	CHARGER_01	1	2	2026-07-03 11:08:32.757034	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	850	CHARGER
+778	CHARGER_003	1	2	2026-07-03 11:08:51.204226	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	862	CHARGER
+779	CHARGER_003	1	1	2026-07-03 11:23:19.131867	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	865	CHARGER
+780	CP_TEST_LOCATION	1	1	2026-07-03 11:23:25.053846	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	867	CHARGER
+781	CHARGER_006	1	1	2026-07-03 11:23:40.04992	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	877	CHARGER
+782	CHARGER_005	1	1	2026-07-03 11:23:43.042147	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	879	CHARGER
+783	adasd	1	2	2026-07-03 11:23:52.20782	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	872	CHARGER
+784	C0012	1	1	2026-07-03 11:24:01.100445	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	871	CHARGER
+785	CHARGER_007	1	2	2026-07-03 11:24:07.145366	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	881	CHARGER
+786	CHARGER_006	1	1	2026-07-03 11:24:10.09312	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	877	CHARGER
+787	CHARGER_006	1	2	2026-07-03 11:24:10.108969	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	882	CHARGER
+788	CP_001	1	2	2026-07-03 11:24:34.127109	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	880	CHARGER
+789	CHARGER_007	1	2	2026-07-03 11:24:37.182515	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	881	CHARGER
+790	CHARGER_007	1	1	2026-07-03 11:25:07.213058	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	875	CHARGER
+791	CHARGER_004	1	2	2026-07-03 11:25:17.564776	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	868	CHARGER
+792	adasd	1	2	2026-07-03 11:25:22.338282	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	872	CHARGER
+793	CHARGER_005	1	2	2026-07-03 11:25:43.23183	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	883	CHARGER
+794	CHARGER_004	1	1	2026-07-03 11:25:47.608512	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	864	CHARGER
+795	CHARGER_003	1	2	2026-07-03 11:25:49.369009	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	870	CHARGER
+796	CP_001	1	2	2026-07-03 11:26:04.24405	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	880	CHARGER
+797	CHARGER_007	1	1	2026-07-03 11:26:07.298482	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	875	CHARGER
+798	CHARGER_005	1	1	2026-07-03 11:26:13.265395	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	879	CHARGER
+799	CHARGER_005	1	2	2026-07-03 11:26:13.279481	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	883	CHARGER
+800	CHARGER_005	1	2	2026-07-03 11:26:13.29197	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	883	CHARGER
+801	CHARGER_01	1	1	2026-07-03 11:26:28.299847	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	869	CHARGER
+802	CHARGER_01	1	1	2026-07-03 11:26:28.310797	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	869	CHARGER
+803	C0012	1	2	2026-07-03 11:26:31.324692	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	878	CHARGER
+804	CP_001	1	2	2026-07-03 11:26:34.284708	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	880	CHARGER
+805	adasd	1	1	2026-07-03 11:26:52.466184	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	866	CHARGER
+806	CHARGER_01	1	2	2026-07-03 11:26:58.360615	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	876	CHARGER
+807	CP_TEST_LOCATION	1	1	2026-07-03 11:27:25.403249	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	867	CHARGER
+808	CHARGER_01	1	2	2026-07-03 11:27:28.405742	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	876	CHARGER
+809	C0012	1	2	2026-07-03 11:27:31.408237	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	878	CHARGER
+810	C0012	1	2	2026-07-03 11:27:31.418345	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	878	CHARGER
+811	CP_001	1	1	2026-07-03 11:27:34.354306	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	873	CHARGER
+812	CHARGER_004	1	1	2026-07-03 11:27:47.769373	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	864	CHARGER
+813	CHARGER_004	1	2	2026-07-03 11:27:47.784537	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	868	CHARGER
+814	CHARGER_003	1	2	2026-07-03 11:27:49.528913	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	870	CHARGER
+815	CHARGER_006	1	2	2026-07-03 11:28:10.536487	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	882	CHARGER
+816	CHARGER_006	1	2	2026-07-03 11:28:10.549241	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	882	CHARGER
+817	CP_TEST_LOCATION	1	2	2026-07-03 11:43:26.820938	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	890	CHARGER
+818	C0012	1	2	2026-07-03 11:43:32.872468	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	894	CHARGER
+819	CHARGER_005	1	2	2026-07-03 11:43:44.802979	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	901	CHARGER
+820	adasd	1	2	2026-07-03 11:43:54.643286	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	888	CHARGER
+821	CHARGER_01	1	1	2026-07-03 11:43:59.876484	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	886	CHARGER
+822	CHARGER_01	1	2	2026-07-03 11:43:59.8887	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	892	CHARGER
+823	C0012	1	1	2026-07-03 11:44:02.906912	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	887	CHARGER
+824	CP_001	1	1	2026-07-03 11:44:05.881861	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	889	CHARGER
+825	CP_001	1	1	2026-07-03 11:44:05.895722	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	889	CHARGER
+826	CHARGER_004	1	2	2026-07-03 11:44:17.811664	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	902	CHARGER
+827	adasd	1	2	2026-07-03 11:44:24.694667	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	888	CHARGER
+828	CHARGER_01	1	1	2026-07-03 11:44:29.924376	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	886	CHARGER
+829	CHARGER_006	1	1	2026-07-03 11:44:41.892227	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	893	CHARGER
+830	CHARGER_004	1	1	2026-07-03 11:44:47.847084	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	897	CHARGER
+831	CHARGER_004	1	2	2026-07-03 11:44:47.860225	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	902	CHARGER
+832	CHARGER_004	1	1	2026-07-03 11:45:17.894926	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	897	CHARGER
+833	adasd	1	1	2026-07-03 11:45:24.763332	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	884	CHARGER
+834	CP_TEST_LOCATION	1	1	2026-07-03 11:45:26.968797	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	885	CHARGER
+835	CP_001	1	2	2026-07-03 11:45:36.030835	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	896	CHARGER
+836	CHARGER_006	1	1	2026-07-03 11:45:41.981849	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	893	CHARGER
+837	CHARGER_005	1	1	2026-07-03 11:45:44.959632	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	895	CHARGER
+838	adasd	1	1	2026-07-03 11:45:54.80438	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	884	CHARGER
+839	adasd	1	2	2026-07-03 11:45:54.816267	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	888	CHARGER
+840	CP_TEST_LOCATION	1	1	2026-07-03 11:45:57.013724	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	885	CHARGER
+841	C0012	1	2	2026-07-03 11:46:03.137868	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	894	CHARGER
+842	CP_001	1	1	2026-07-03 11:46:06.06465	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	889	CHARGER
+843	CP_001	1	1	2026-07-03 11:46:06.078413	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	889	CHARGER
+844	CHARGER_006	1	2	2026-07-03 11:46:12.034749	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	900	CHARGER
+845	CHARGER_003	1	1	2026-07-03 11:46:21.046619	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	899	CHARGER
+846	CHARGER_01	1	2	2026-07-03 11:46:30.082303	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	892	CHARGER
+847	CP_001	1	1	2026-07-03 11:46:36.107409	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	889	CHARGER
+848	CP_001	1	2	2026-07-03 11:46:36.120054	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	896	CHARGER
+849	CHARGER_007	1	1	2026-07-03 11:46:39.041947	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	891	CHARGER
+850	CHARGER_004	1	1	2026-07-03 11:46:48.019988	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	897	CHARGER
+851	CHARGER_003	1	1	2026-07-03 11:46:51.085756	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	899	CHARGER
+852	CP_001	1	2	2026-07-03 11:47:06.161514	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	896	CHARGER
+853	CHARGER_007	1	2	2026-07-03 11:47:09.09438	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	898	CHARGER
+854	CHARGER_006	1	1	2026-07-03 11:47:12.208133	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	893	CHARGER
+855	CP_TEST_LOCATION	1	2	2026-07-03 11:47:27.149606	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	890	CHARGER
+856	C0012	1	1	2026-07-03 11:47:33.249341	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	887	CHARGER
+857	CHARGER_006	1	1	2026-07-03 11:47:42.247694	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	893	CHARGER
+858	CHARGER_003	1	2	2026-07-03 11:47:51.178206	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	903	CHARGER
+859	adasd	1	1	2026-07-03 11:47:54.94901	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	884	CHARGER
+860	CP_TEST_LOCATION	1	1	2026-07-03 11:47:57.181589	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	885	CHARGER
+861	CP_TEST_LOCATION	1	1	2026-07-03 11:47:57.198762	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	885	CHARGER
+862	CP_TEST_LOCATION	1	2	2026-07-03 11:47:57.215549	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	890	CHARGER
+863	CP_001	1	1	2026-07-03 11:48:06.232892	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	889	CHARGER
+864	CHARGER_01	1	1	2026-07-03 11:53:57.060228	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	911	CHARGER
+865	CHARGER_01	1	2	2026-07-03 11:53:57.078655	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	918	CHARGER
+866	CHARGER_005	1	2	2026-07-03 11:54:13.637531	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	908	CHARGER
+867	CHARGER_004	1	1	2026-07-03 11:54:15.133816	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	905	CHARGER
+868	adasd	1	1	2026-07-03 11:54:21.073626	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	907	CHARGER
+869	C0012	1	1	2026-07-03 11:54:30.063569	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	913	CHARGER
+870	C0012	1	2	2026-07-03 11:54:30.080967	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	920	CHARGER
+871	CP_001	1	1	2026-07-03 11:54:33.065875	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	915	CHARGER
+872	CP_001	1	2	2026-07-03 11:54:33.086345	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	921	CHARGER
+873	CP_001	1	2	2026-07-03 11:54:33.106005	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	921	CHARGER
+874	CHARGER_003	1	2	2026-07-03 11:54:48.131158	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	912	CHARGER
+875	CP_TEST_LOCATION	1	1	2026-07-03 11:54:54.152772	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	909	CHARGER
+876	CP_TEST_LOCATION	1	2	2026-07-03 11:54:54.166806	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	916	CHARGER
+877	C0012	1	1	2026-07-03 11:55:00.106276	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	913	CHARGER
+878	C0012	1	2	2026-07-03 11:55:00.118175	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	920	CHARGER
+879	CHARGER_005	1	1	2026-07-03 11:55:13.701345	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	904	CHARGER
+880	CHARGER_003	1	1	2026-07-03 11:55:18.161671	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	906	CHARGER
+881	adasd	1	1	2026-07-03 11:55:21.16137	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	907	CHARGER
+882	adasd	1	2	2026-07-03 11:55:21.172497	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	914	CHARGER
+883	CP_TEST_LOCATION	1	1	2026-07-03 11:55:24.199447	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	909	CHARGER
+884	CHARGER_01	1	1	2026-07-03 11:55:27.161111	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	911	CHARGER
+885	CHARGER_01	1	2	2026-07-03 11:55:27.174171	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	918	CHARGER
+886	CP_001	1	1	2026-07-03 11:55:33.142752	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	915	CHARGER
+887	CP_001	1	2	2026-07-03 11:55:33.160943	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	921	CHARGER
+888	CHARGER_006	1	2	2026-07-03 11:55:39.15189	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	923	CHARGER
+889	adasd	1	2	2026-07-03 11:55:51.220766	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	914	CHARGER
+890	CP_TEST_LOCATION	1	1	2026-07-03 11:55:54.24136	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	909	CHARGER
+891	CHARGER_005	1	2	2026-07-03 11:56:13.79516	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	908	CHARGER
+892	CP_TEST_LOCATION	1	1	2026-07-03 11:56:24.279796	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	909	CHARGER
+893	CHARGER_01	1	1	2026-07-03 11:56:27.246332	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	911	CHARGER
+894	C0012	1	1	2026-07-03 11:56:30.226011	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	913	CHARGER
+895	C0012	1	2	2026-07-03 11:56:30.236957	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	920	CHARGER
+896	CP_001	1	1	2026-07-03 11:56:33.220211	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	915	CHARGER
+897	CHARGER_007	1	1	2026-07-03 11:56:36.209077	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	917	CHARGER
+898	CHARGER_006	1	1	2026-07-03 11:56:39.213626	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	919	CHARGER
+899	CHARGER_005	1	2	2026-07-03 11:56:43.829328	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	908	CHARGER
+900	adasd	1	2	2026-07-03 11:56:51.300095	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	914	CHARGER
+901	CHARGER_005	1	2	2026-07-03 11:57:13.86995	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	908	CHARGER
+902	CHARGER_003	1	2	2026-07-03 11:57:18.33113	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	912	CHARGER
+903	adasd	1	2	2026-07-03 11:57:21.343403	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	914	CHARGER
+904	CHARGER_007	1	1	2026-07-03 11:57:36.291624	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	917	CHARGER
+905	CP_001	1	1	2026-07-03 11:58:03.333732	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	915	CHARGER
+906	CHARGER_01	1	1	2026-07-03 11:58:27.399506	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	911	CHARGER
+907	CHARGER_01	1	2	2026-07-03 11:58:27.414574	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	918	CHARGER
+908	CP_001	1	1	2026-07-03 11:58:33.372836	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	915	CHARGER
+909	CP_001	1	2	2026-07-03 11:58:33.387392	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	921	CHARGER
+910	CP_TEST_LOCATION	1	2	2026-07-06 08:19:18.260891	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	930	CHARGER
+911	CP_001	1	1	2026-07-06 08:19:25.168793	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	928	CHARGER
+912	CHARGER_005	1	2	2026-07-06 08:19:34.221738	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	941	CHARGER
+913	CHARGER_003	1	2	2026-07-06 08:19:40.206481	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	943	CHARGER
+914	C0012	1	1	2026-07-06 08:19:52.341856	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	927	CHARGER
+915	C0012	1	2	2026-07-06 08:19:52.41324	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	934	CHARGER
+916	CHARGER_007	1	2	2026-07-06 08:19:58.341544	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	938	CHARGER
+917	CHARGER_006	1	1	2026-07-06 08:20:01.177559	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	933	CHARGER
+918	CHARGER_005	1	1	2026-07-06 08:20:04.260791	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	935	CHARGER
+919	CHARGER_004	1	1	2026-07-06 08:20:07.259001	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	937	CHARGER
+920	adasd	1	1	2026-07-06 08:20:18.330413	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	925	CHARGER
+921	CP_TEST_LOCATION	1	2	2026-07-06 08:20:18.379096	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	930	CHARGER
+922	CHARGER_01	1	2	2026-07-06 08:20:19.533577	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	932	CHARGER
+923	C0012	1	2	2026-07-06 08:20:22.517968	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	934	CHARGER
+924	CP_001	1	1	2026-07-06 08:20:25.39437	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	928	CHARGER
+925	CHARGER_007	1	1	2026-07-06 08:20:28.428083	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	929	CHARGER
+926	CHARGER_004	1	2	2026-07-06 08:20:37.398997	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	942	CHARGER
+927	CHARGER_003	1	1	2026-07-06 08:20:40.305875	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	939	CHARGER
+928	CP_001	1	2	2026-07-06 08:20:55.571837	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	936	CHARGER
+929	CHARGER_007	1	2	2026-07-06 08:20:58.561965	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	938	CHARGER
+930	CHARGER_003	1	2	2026-07-06 08:21:10.410637	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	943	CHARGER
+931	adasd	1	1	2026-07-06 08:21:18.505474	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	925	CHARGER
+932	CP_001	1	2	2026-07-06 08:21:25.671213	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	936	CHARGER
+933	CHARGER_007	1	1	2026-07-06 08:21:28.63262	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	929	CHARGER
+934	CHARGER_005	1	2	2026-07-06 08:21:34.614462	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	941	CHARGER
+935	CP_TEST_LOCATION	1	1	2026-07-06 08:22:18.756171	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	924	CHARGER
+936	adasd	1	2	2026-07-06 08:22:18.79861	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	931	CHARGER
+937	CP_TEST_LOCATION	1	2	2026-07-06 08:22:18.855441	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	930	CHARGER
+938	CP_001	1	1	2026-07-06 08:22:25.821205	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	928	CHARGER
+939	CHARGER_004	1	1	2026-07-06 08:22:37.777342	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	937	CHARGER
+940	CHARGER_003	1	2	2026-07-06 08:22:40.679876	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	943	CHARGER
+941	CHARGER_007	1	2	2026-07-06 08:22:58.968017	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	938	CHARGER
+942	CHARGER_003	1	1	2026-07-06 08:23:10.75634	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	939	CHARGER
+943	CHARGER_003	1	2	2026-07-06 08:23:10.793059	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	943	CHARGER
+944	CHARGER_01	1	1	2026-07-06 08:23:20.137816	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	926	CHARGER
+945	C0012	1	1	2026-07-06 08:23:23.148432	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	927	CHARGER
+946	CHARGER_005	1	1	2026-07-06 08:23:34.994026	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	935	CHARGER
+947	adasd	1	2	2026-07-06 08:23:49.17201	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	931	CHARGER
+948	CHARGER_007	1	2	2026-07-06 08:23:59.13737	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	938	CHARGER
+949	CHARGER_005	1	2	2026-07-06 08:24:05.065445	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	941	CHARGER
+950	CHARGER_004	1	2	2026-07-06 08:24:08.043343	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	942	CHARGER
+951	adasd	1	1	2026-07-06 08:52:09.62417	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	944	CHARGER
+952	CP_TEST_LOCATION	1	1	2026-07-06 08:52:09.795581	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	945	CHARGER
+953	CP_TEST_LOCATION	1	2	2026-07-06 08:52:09.824968	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	950	CHARGER
+954	C0012	1	2	2026-07-06 08:52:15.470239	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	954	CHARGER
+955	CP_001	1	2	2026-07-06 08:52:18.490774	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	956	CHARGER
+956	CHARGER_006	1	2	2026-07-06 08:52:24.533732	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	960	CHARGER
+957	CHARGER_006	1	2	2026-07-06 08:52:24.545104	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	960	CHARGER
+958	CHARGER_01	1	1	2026-07-06 08:52:42.510558	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	946	CHARGER
+959	C0012	1	2	2026-07-06 08:52:45.536463	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	954	CHARGER
+960	CP_001	1	2	2026-07-06 08:52:48.860899	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	956	CHARGER
+961	CHARGER_007	1	2	2026-07-06 08:52:51.491347	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	958	CHARGER
+962	CHARGER_006	1	2	2026-07-06 08:52:54.666327	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	960	CHARGER
+963	adasd	1	1	2026-07-06 08:53:09.692851	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	944	CHARGER
+964	CP_TEST_LOCATION	1	2	2026-07-06 08:53:09.916919	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	950	CHARGER
+965	CHARGER_006	1	2	2026-07-06 08:53:24.72713	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	960	CHARGER
+966	CP_TEST_LOCATION	1	2	2026-07-06 08:53:39.975873	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	950	CHARGER
+967	CHARGER_007	1	1	2026-07-06 08:53:51.589476	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	951	CHARGER
+968	CP_001	1	1	2026-07-06 08:54:18.946978	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	948	CHARGER
+969	CHARGER_006	1	2	2026-07-06 08:54:24.834519	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	960	CHARGER
+970	CHARGER_004	1	2	2026-07-06 08:54:30.903085	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	962	CHARGER
+971	CHARGER_003	1	1	2026-07-06 08:54:34.297591	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	959	CHARGER
+972	CP_TEST_LOCATION	1	2	2026-07-06 08:54:40.251151	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	950	CHARGER
+973	CHARGER_006	1	2	2026-07-06 08:54:54.888261	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	960	CHARGER
+974	CHARGER_005	1	2	2026-07-06 08:54:58.022494	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	961	CHARGER
+975	CHARGER_004	1	1	2026-07-06 08:55:00.949341	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	957	CHARGER
+976	CHARGER_004	1	2	2026-07-06 08:55:00.960791	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	962	CHARGER
+977	CHARGER_003	1	2	2026-07-06 08:55:04.380484	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	963	CHARGER
+978	CHARGER_003	1	2	2026-07-06 08:55:04.390654	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	963	CHARGER
+979	adasd	1	1	2026-07-06 08:55:09.984998	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	944	CHARGER
+980	CHARGER_01	1	1	2026-07-06 08:55:12.982927	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	946	CHARGER
+981	CHARGER_01	1	2	2026-07-06 08:55:13.000609	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	952	CHARGER
+982	adasd	1	2	2026-07-06 08:55:40.040875	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	949	CHARGER
+983	CP_TEST_LOCATION	1	2	2026-07-06 08:55:40.331784	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	950	CHARGER
+984	CHARGER_01	1	1	2026-07-06 08:55:43.034926	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	946	CHARGER
+985	C0012	1	1	2026-07-06 08:55:46.043833	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	947	CHARGER
+986	CP_001	1	1	2026-07-06 08:55:49.099953	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	948	CHARGER
+987	CHARGER_007	1	2	2026-07-06 08:55:51.769799	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	958	CHARGER
+988	CHARGER_003	1	2	2026-07-06 08:56:04.717643	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	963	CHARGER
+989	CHARGER_01	1	1	2026-07-06 08:56:13.091112	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	946	CHARGER
+990	CP_001	1	2	2026-07-06 08:56:19.196781	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	956	CHARGER
+991	CHARGER_004	1	1	2026-07-06 08:56:31.224077	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	957	CHARGER
+992	CP_TEST_LOCATION	1	1	2026-07-06 08:56:40.410272	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	945	CHARGER
+993	CHARGER_01	1	1	2026-07-06 08:56:43.151999	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	946	CHARGER
+994	CP_001	1	2	2026-07-06 08:56:49.327766	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	956	CHARGER
+995	CHARGER_006	1	1	2026-07-06 08:56:55.093262	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	953	CHARGER
+996	CHARGER_004	1	2	2026-07-06 08:57:01.315973	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	962	CHARGER
+997	adasd	1	1	2026-07-07 05:45:36.941458	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	964	CHARGER
+998	CHARGER_003	1	1	2026-07-07 05:45:37.291386	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	965	CHARGER
+999	CP_001	1	2	2026-07-07 05:45:52.325497	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	980	CHARGER
+1000	C0012	1	1	2026-07-07 05:45:55.268961	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	975	CHARGER
+1001	CHARGER_01	1	1	2026-07-07 05:45:58.258905	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	977	CHARGER
+1002	CHARGER_01	1	1	2026-07-07 05:45:58.273034	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	977	CHARGER
+1003	CHARGER_007	1	2	2026-07-07 05:46:19.400717	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	978	CHARGER
+1004	CP_001	1	1	2026-07-07 05:46:22.347855	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	973	CHARGER
+1005	C0012	1	2	2026-07-07 05:46:25.328811	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	981	CHARGER
+1006	CHARGER_01	1	2	2026-07-07 05:46:28.323573	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	982	CHARGER
+1007	CHARGER_003	1	1	2026-07-07 05:46:37.376621	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	965	CHARGER
+1008	CHARGER_003	1	1	2026-07-07 05:46:37.390419	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	965	CHARGER
+1009	CHARGER_003	1	2	2026-07-07 05:46:37.407739	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	970	CHARGER
+1010	CHARGER_006	1	2	2026-07-07 05:46:46.409768	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	976	CHARGER
+1011	CHARGER_007	1	2	2026-07-07 05:46:49.458895	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	978	CHARGER
+1012	CP_TEST_LOCATION	1	2	2026-07-07 05:47:01.379717	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	983	CHARGER
+1013	CHARGER_003	1	2	2026-07-07 05:47:07.44509	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	970	CHARGER
+1014	CHARGER_005	1	1	2026-07-07 05:47:13.548958	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	967	CHARGER
+1015	CHARGER_01	1	2	2026-07-07 05:47:28.41796	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	982	CHARGER
+1016	CP_TEST_LOCATION	1	2	2026-07-07 05:47:31.431784	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	983	CHARGER
+1017	CHARGER_005	1	1	2026-07-07 05:47:43.615314	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	967	CHARGER
+1018	CP_001	1	2	2026-07-07 05:47:52.550847	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	980	CHARGER
+1019	C0012	1	2	2026-07-07 05:47:55.460663	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	981	CHARGER
+1020	adasd	1	1	2026-07-07 05:48:07.122984	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	964	CHARGER
+1021	CHARGER_004	1	1	2026-07-07 05:48:10.603501	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	966	CHARGER
+1022	CHARGER_005	1	1	2026-07-07 05:48:13.676619	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	967	CHARGER
+1023	CHARGER_005	1	1	2026-07-07 05:48:43.732203	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	967	CHARGER
+1024	CHARGER_005	1	2	2026-07-07 05:48:43.749283	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	974	CHARGER
+1025	CP_001	1	1	2026-07-07 05:48:52.641366	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	973	CHARGER
+1026	C0012	1	2	2026-07-07 05:48:55.560852	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	981	CHARGER
+1027	C0012	1	2	2026-07-07 05:48:55.572971	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	981	CHARGER
+1028	CHARGER_004	1	1	2026-07-07 05:49:10.70525	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	966	CHARGER
+1029	CHARGER_006	1	1	2026-07-07 05:49:16.608649	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	968	CHARGER
+1030	CHARGER_006	1	2	2026-07-07 05:49:16.625152	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	976	CHARGER
+1031	CP_001	1	1	2026-07-07 05:49:22.690538	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	973	CHARGER
+1032	CHARGER_01	1	2	2026-07-07 05:49:28.623327	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	982	CHARGER
+1033	adasd	1	1	2026-07-07 05:49:37.251875	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	964	CHARGER
+1034	adasd	1	2	2026-07-07 05:49:37.26754	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	969	CHARGER
+1035	adasd	1	2	2026-07-07 05:50:07.323441	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	969	CHARGER
+1036	CHARGER_005	1	2	2026-07-07 05:50:13.894633	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	974	CHARGER
+1037	CHARGER_007	1	1	2026-07-07 05:50:19.79823	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	971	CHARGER
+1038	CP_001	1	2	2026-07-07 05:50:22.809294	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	980	CHARGER
+1039	C0012	1	2	2026-07-07 05:50:25.693574	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	981	CHARGER
+1040	CHARGER_01	1	1	2026-07-07 05:50:28.711337	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	977	CHARGER
+1041	CHARGER_005	1	2	2026-07-07 08:06:52.645893	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	994	CHARGER
+1042	CHARGER_006	1	2	2026-07-07 08:06:55.603167	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	996	CHARGER
+1043	CHARGER_01	1	1	2026-07-07 08:07:07.54898	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	997	CHARGER
+1044	CP_TEST_LOCATION	1	2	2026-07-07 08:07:10.562264	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1003	CHARGER
+1045	CHARGER_003	1	2	2026-07-07 08:07:16.705808	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	990	CHARGER
+1046	CHARGER_005	1	2	2026-07-07 08:07:22.686952	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	994	CHARGER
+1047	CP_001	1	2	2026-07-07 08:07:31.634089	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1000	CHARGER
+1048	C0012	1	1	2026-07-07 08:07:34.590881	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	995	CHARGER
+1049	CHARGER_01	1	2	2026-07-07 08:07:37.643685	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1002	CHARGER
+1050	adasd	1	2	2026-07-07 08:07:45.90533	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	989	CHARGER
+1051	CHARGER_004	1	2	2026-07-07 08:07:49.776557	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	992	CHARGER
+1052	CP_001	1	1	2026-07-07 08:08:01.694624	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	993	CHARGER
+1053	CP_001	1	2	2026-07-07 08:08:01.724419	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1000	CHARGER
+1054	C0012	1	1	2026-07-07 08:08:04.662241	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	995	CHARGER
+1055	adasd	1	1	2026-07-07 08:08:15.954515	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	984	CHARGER
+1056	adasd	1	2	2026-07-07 08:08:15.985901	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	989	CHARGER
+1057	CHARGER_003	1	2	2026-07-07 08:08:16.865134	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	990	CHARGER
+1058	CHARGER_01	1	2	2026-07-07 08:08:37.795441	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1002	CHARGER
+1059	CP_TEST_LOCATION	1	1	2026-07-07 08:08:40.770224	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	999	CHARGER
+1060	CP_TEST_LOCATION	1	2	2026-07-07 08:09:10.865015	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1003	CHARGER
+1061	CHARGER_004	1	1	2026-07-07 08:09:19.990083	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	986	CHARGER
+1062	CHARGER_006	1	2	2026-07-07 08:09:25.962711	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	996	CHARGER
+1063	CP_001	1	1	2026-07-07 08:09:31.923933	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	993	CHARGER
+1064	adasd	1	1	2026-07-07 08:09:46.169938	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	984	CHARGER
+1065	CHARGER_004	1	1	2026-07-07 08:09:50.072624	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	986	CHARGER
+1066	CHARGER_006	1	1	2026-07-07 08:09:56.02208	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	988	CHARGER
+1067	CHARGER_007	1	2	2026-07-07 08:09:59.04869	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	998	CHARGER
+1068	CHARGER_01	1	2	2026-07-07 08:10:08.023929	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1002	CHARGER
+1069	CHARGER_005	1	1	2026-07-07 08:10:23.116762	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	987	CHARGER
+1070	CHARGER_005	1	2	2026-07-07 08:10:23.153329	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	994	CHARGER
+1071	CP_001	1	1	2026-07-07 08:10:32.071186	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	993	CHARGER
+1072	CP_TEST_LOCATION	1	2	2026-07-07 08:10:41.098081	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1003	CHARGER
+1073	CHARGER_003	1	2	2026-07-07 08:10:47.253973	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	990	CHARGER
+1074	CHARGER_006	1	2	2026-07-07 08:10:56.217589	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	996	CHARGER
+1075	CHARGER_003	1	1	2026-07-07 08:11:17.303987	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	985	CHARGER
+1076	CHARGER_007	1	1	2026-07-07 08:11:29.231582	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	991	CHARGER
+1077	CHARGER_007	1	2	2026-07-07 08:11:29.262193	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	998	CHARGER
+1078	CP_001	1	1	2026-07-07 08:24:51.688888	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1004	CHARGER
+1079	C0012	1	1	2026-07-07 08:24:52.67137	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1005	CHARGER
+1080	CHARGER_01	1	1	2026-07-07 08:24:55.671593	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1006	CHARGER
+1081	adasd	1	1	2026-07-07 08:25:01.653355	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1008	CHARGER
+1082	CHARGER_005	1	1	2026-07-07 08:25:10.630776	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1015	CHARGER
+1083	CHARGER_005	1	1	2026-07-07 08:25:40.681904	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1015	CHARGER
+1084	CHARGER_007	1	1	2026-07-07 08:25:46.754785	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1019	CHARGER
+1085	CP_001	1	1	2026-07-07 08:25:51.733019	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1004	CHARGER
+1086	C0012	1	1	2026-07-07 08:25:52.761303	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1005	CHARGER
+1087	C0012	1	2	2026-07-07 08:25:52.78615	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1010	CHARGER
+1088	CHARGER_005	1	1	2026-07-07 08:26:10.74176	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1015	CHARGER
+1089	CHARGER_006	1	1	2026-07-07 08:26:13.769556	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1017	CHARGER
+1090	C0012	1	2	2026-07-07 08:26:22.823291	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1010	CHARGER
+1091	CP_TEST_LOCATION	1	1	2026-07-07 08:26:28.834005	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1007	CHARGER
+1092	adasd	1	2	2026-07-07 08:26:31.84134	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1016	CHARGER
+1093	CHARGER_003	1	1	2026-07-07 08:26:34.884633	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1011	CHARGER
+1094	CHARGER_004	1	2	2026-07-07 08:26:37.80748	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1020	CHARGER
+1095	CHARGER_003	1	1	2026-07-07 08:27:04.942845	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1011	CHARGER
+1096	CHARGER_005	1	1	2026-07-07 08:27:10.880956	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1015	CHARGER
+1097	CHARGER_005	1	2	2026-07-07 08:27:10.904514	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1021	CHARGER
+1098	CHARGER_007	1	1	2026-07-07 08:27:16.960279	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1019	CHARGER
+1099	CP_TEST_LOCATION	1	1	2026-07-07 08:27:28.94086	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1007	CHARGER
+1100	CHARGER_003	1	2	2026-07-07 08:27:35.009663	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1018	CHARGER
+1101	CHARGER_006	1	1	2026-07-07 08:27:43.920551	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1017	CHARGER
+1102	CP_001	1	1	2026-07-07 08:27:51.953353	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1004	CHARGER
+1103	adasd	1	1	2026-07-07 08:28:01.999511	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1008	CHARGER
+1104	CHARGER_003	1	2	2026-07-07 08:28:05.058948	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1018	CHARGER
+1105	CHARGER_007	1	2	2026-07-07 08:28:17.074893	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1023	CHARGER
+1106	CHARGER_01	1	1	2026-07-07 08:28:26.057199	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1006	CHARGER
+1107	CHARGER_01	1	2	2026-07-07 08:28:26.077529	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1012	CHARGER
+1108	CP_TEST_LOCATION	1	2	2026-07-07 08:28:29.031086	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1014	CHARGER
+1109	CHARGER_003	1	2	2026-07-07 08:28:35.114299	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1018	CHARGER
+1110	CHARGER_004	1	2	2026-07-07 08:28:38.045408	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1020	CHARGER
+1111	adasd	1	2	2026-07-07 08:29:02.107515	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1016	CHARGER
+1112	CHARGER_003	1	1	2026-07-07 08:29:05.144439	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1011	CHARGER
+1113	CHARGER_003	1	1	2026-07-07 08:29:35.199183	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1011	CHARGER
+1114	CHARGER_003	1	2	2026-07-07 08:29:35.219949	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1018	CHARGER
+1115	CHARGER_005	1	1	2026-07-07 08:29:41.191352	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1015	CHARGER
+1116	CHARGER_005	1	1	2026-07-07 08:30:49.2528	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1025	CHARGER
+1117	C0012	1	1	2026-07-07 08:31:07.282905	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1035	CHARGER
+1118	CHARGER_007	1	1	2026-07-07 08:31:13.269135	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1039	CHARGER
+1119	CHARGER_006	1	1	2026-07-07 08:31:16.645738	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1024	CHARGER
+1120	CHARGER_005	1	1	2026-07-07 08:31:19.290185	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1025	CHARGER
+1121	CHARGER_004	1	2	2026-07-07 08:31:22.342295	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1032	CHARGER
+1122	CHARGER_003	1	2	2026-07-07 08:31:25.300548	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1034	CHARGER
+1123	CHARGER_003	1	2	2026-07-07 08:31:25.313441	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1034	CHARGER
+1124	C0012	1	2	2026-07-07 08:31:37.343333	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1041	CHARGER
+1125	CHARGER_007	1	2	2026-07-07 08:31:43.326137	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1043	CHARGER
+1126	CHARGER_007	1	1	2026-07-07 08:32:13.358423	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1039	CHARGER
+1127	CHARGER_01	1	1	2026-07-07 08:32:34.397825	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1033	CHARGER
+1128	CHARGER_004	1	2	2026-07-07 08:32:52.456583	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1032	CHARGER
+1129	CHARGER_004	1	2	2026-07-07 08:32:52.46888	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1032	CHARGER
+1130	adasd	1	1	2026-07-07 08:32:58.414875	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1029	CHARGER
+1131	CP_TEST_LOCATION	1	1	2026-07-07 08:33:01.443629	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1031	CHARGER
+1132	CP_001	1	1	2026-07-07 08:33:10.430437	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1037	CHARGER
+1133	CHARGER_004	1	1	2026-07-07 08:33:22.495813	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1026	CHARGER
+1134	CHARGER_003	1	1	2026-07-07 08:33:25.462477	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1027	CHARGER
+1135	CHARGER_003	1	1	2026-07-07 08:33:25.473225	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1027	CHARGER
+1136	adasd	1	1	2026-07-07 08:33:28.462155	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1029	CHARGER
+1137	CP_TEST_LOCATION	1	2	2026-07-07 08:33:31.501898	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1038	CHARGER
+1138	CHARGER_01	1	2	2026-07-07 08:33:34.501746	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1040	CHARGER
+1139	CHARGER_006	1	2	2026-07-07 08:33:46.868267	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1028	CHARGER
+1140	adasd	1	2	2026-07-07 08:33:58.533545	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1036	CHARGER
+1141	CHARGER_005	1	1	2026-07-07 08:34:19.555201	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1025	CHARGER
+1142	CHARGER_01	1	1	2026-07-07 08:34:34.59411	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1033	CHARGER
+1143	C0012	1	2	2026-07-07 08:34:37.617866	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1041	CHARGER
+1144	CHARGER_004	1	2	2026-07-07 08:34:52.630902	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1032	CHARGER
+1145	CHARGER_003	1	1	2026-07-07 08:34:55.598715	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1027	CHARGER
+1146	CHARGER_01	1	2	2026-07-07 08:35:04.654137	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1040	CHARGER
+1147	CP_001	1	1	2026-07-07 08:35:10.606481	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1037	CHARGER
+1148	CHARGER_004	1	2	2026-07-07 08:35:22.676491	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1032	CHARGER
+1149	CHARGER_004	1	2	2026-07-07 08:35:22.689649	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1032	CHARGER
+1150	C0012	1	1	2026-07-07 08:35:37.689395	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1035	CHARGER
+1151	C0012	1	2	2026-07-07 08:35:37.706324	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1041	CHARGER
+1152	CHARGER_003	1	1	2026-07-07 08:38:26.045908	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1044	CHARGER
+1153	CHARGER_007	1	2	2026-07-07 08:39:07.774117	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1056	CHARGER
+1154	CHARGER_01	1	1	2026-07-07 08:39:16.769376	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1055	CHARGER
+1155	CHARGER_003	1	1	2026-07-07 08:39:26.143072	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1044	CHARGER
+1156	CP_001	1	1	2026-07-07 08:39:40.830113	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1051	CHARGER
+1157	CHARGER_005	1	1	2026-07-07 08:40:01.849152	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1046	CHARGER
+1158	CP_TEST_LOCATION	1	2	2026-07-07 08:40:19.940401	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1062	CHARGER
+1159	adasd	1	1	2026-07-07 08:40:22.853013	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1059	CHARGER
+1160	CHARGER_01	1	1	2026-07-07 08:40:46.893287	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1055	CHARGER
+1161	CHARGER_003	1	2	2026-07-07 08:40:56.314853	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1048	CHARGER
+1162	CP_TEST_LOCATION	1	1	2026-07-07 08:41:20.036463	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1057	CHARGER
+1163	CHARGER_006	1	2	2026-07-07 08:41:35.166046	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1054	CHARGER
+1164	CHARGER_007	1	2	2026-07-07 08:41:37.997519	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1056	CHARGER
+1165	C0012	1	2	2026-07-07 08:41:44.10751	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1060	CHARGER
+1166	CP_TEST_LOCATION	1	1	2026-07-07 08:41:50.070009	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1057	CHARGER
+1167	CHARGER_003	1	1	2026-07-07 08:41:56.37637	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1044	CHARGER
+1168	CHARGER_005	1	1	2026-07-07 08:42:02.031262	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1046	CHARGER
+1169	CHARGER_005	1	2	2026-07-07 08:42:02.046843	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1052	CHARGER
+1170	CHARGER_006	1	2	2026-07-07 08:42:05.21877	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1054	CHARGER
+1171	CP_001	1	1	2026-07-07 08:42:11.060406	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1051	CHARGER
+1172	CP_TEST_LOCATION	1	2	2026-07-07 08:42:20.12941	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1062	CHARGER
+1173	CHARGER_005	1	2	2026-07-07 08:42:32.087669	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1052	CHARGER
+1174	CHARGER_007	1	2	2026-07-07 08:42:38.094906	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1056	CHARGER
+1175	CHARGER_003	1	2	2026-07-07 08:42:56.47167	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1048	CHARGER
+1176	CHARGER_004	1	1	2026-07-07 08:42:59.13512	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1045	CHARGER
+1177	CHARGER_005	1	2	2026-07-07 08:43:02.130287	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1052	CHARGER
+1178	CP_001	1	2	2026-07-07 08:43:11.152862	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1058	CHARGER
+1179	CHARGER_01	1	1	2026-07-07 08:43:17.114032	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1055	CHARGER
+1180	adasd	1	2	2026-07-07 08:43:23.196226	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1063	CHARGER
+1181	CHARGER_01	1	1	2026-07-07 08:47:25.74991	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1064	CHARGER
+1182	CHARGER_01	1	2	2026-07-07 08:47:25.774484	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1065	CHARGER
+1183	CHARGER_01	1	1	2026-07-07 08:48:25.767223	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1064	CHARGER
+1184	CHARGER_01	1	2	2026-07-07 08:48:25.784935	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1065	CHARGER
+1185	CHARGER_01	1	1	2026-07-07 08:49:25.775814	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1064	CHARGER
+1186	CHARGER_01	1	2	2026-07-07 08:49:25.789577	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1065	CHARGER
+1187	CHARGER_01	1	1	2026-07-07 08:50:25.790149	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1064	CHARGER
+1188	CHARGER_01	1	2	2026-07-07 08:50:25.807451	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1065	CHARGER
+1189	CHARGER_01	1	1	2026-07-07 08:51:25.807642	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1064	CHARGER
+1190	CHARGER_01	1	2	2026-07-07 08:51:25.822567	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1065	CHARGER
+1191	CHARGER_01	1	1	2026-07-07 08:52:25.829556	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1064	CHARGER
+1192	CHARGER_01	1	2	2026-07-07 08:52:25.845155	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1065	CHARGER
+1193	CHARGER_01	1	1	2026-07-07 08:53:25.855352	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1064	CHARGER
+1194	CHARGER_01	1	2	2026-07-07 08:53:25.874587	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1065	CHARGER
+1195	CHARGER_01	1	1	2026-07-07 08:54:25.864358	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1064	CHARGER
+1196	CHARGER_01	1	2	2026-07-07 08:54:25.884237	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1065	CHARGER
+1197	CHARGER_01	1	1	2026-07-07 08:55:25.883689	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1064	CHARGER
+1198	CHARGER_01	1	2	2026-07-07 08:55:25.897783	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1065	CHARGER
+1199	CHARGER_01	1	1	2026-07-07 08:56:25.906862	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1064	CHARGER
+1200	CHARGER_01	1	2	2026-07-07 08:56:25.921506	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1065	CHARGER
+1201	CP_TEST_LOCATION	1	1	2026-07-07 08:59:19.7378	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1068	CHARGER
+1202	adasd	1	2	2026-07-07 08:59:22.75228	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1076	CHARGER
+1203	adasd	1	2	2026-07-07 08:59:22.766745	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1076	CHARGER
+1204	CHARGER_004	1	2	2026-07-07 08:59:28.730823	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1080	CHARGER
+1205	CHARGER_006	1	2	2026-07-07 08:59:34.779481	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1083	CHARGER
+1206	CP_001	1	2	2026-07-07 08:59:40.727125	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1085	CHARGER
+1207	C0012	1	1	2026-07-07 08:59:44.243844	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1066	CHARGER
+1208	C0012	1	2	2026-07-07 08:59:44.263104	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1070	CHARGER
+1209	CHARGER_01	1	1	2026-07-07 08:59:46.75814	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1067	CHARGER
+1210	CP_TEST_LOCATION	1	1	2026-07-07 08:59:49.792712	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1068	CHARGER
+1211	adasd	1	1	2026-07-07 09:00:22.833819	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1069	CHARGER
+1212	CHARGER_01	1	2	2026-07-07 09:00:46.868267	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1072	CHARGER
+1213	adasd	1	1	2026-07-07 09:00:52.88399	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1069	CHARGER
+1214	CHARGER_003	1	2	2026-07-07 09:00:55.875837	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1078	CHARGER
+1215	CHARGER_006	1	2	2026-07-07 09:01:04.948209	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1083	CHARGER
+1216	CP_001	1	1	2026-07-07 09:01:10.897879	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1081	CHARGER
+1217	CHARGER_01	1	1	2026-07-07 09:01:16.902688	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1067	CHARGER
+1218	CP_TEST_LOCATION	1	2	2026-07-07 09:01:19.960234	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1074	CHARGER
+1219	CHARGER_004	1	2	2026-07-07 09:01:28.913405	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1080	CHARGER
+1220	CHARGER_006	1	2	2026-07-07 09:01:34.992431	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1083	CHARGER
+1221	C0012	1	2	2026-07-07 09:01:44.458409	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1070	CHARGER
+1222	C0012	1	2	2026-07-07 09:01:44.474502	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1070	CHARGER
+1223	adasd	1	2	2026-07-07 09:01:53.011417	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1076	CHARGER
+1224	CHARGER_003	1	2	2026-07-07 09:01:55.978722	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1078	CHARGER
+1225	CHARGER_007	1	1	2026-07-07 09:02:07.972775	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1079	CHARGER
+1226	CP_001	1	2	2026-07-07 09:02:11.017987	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1085	CHARGER
+1227	CHARGER_01	1	1	2026-07-07 09:02:16.993074	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1067	CHARGER
+1228	CHARGER_003	1	1	2026-07-07 09:02:26.015469	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1071	CHARGER
+1229	CHARGER_005	1	1	2026-07-07 09:02:32.09131	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1075	CHARGER
+1230	adasd	1	2	2026-07-07 09:02:53.165098	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1076	CHARGER
+1231	CHARGER_003	1	1	2026-07-07 09:02:56.063289	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1071	CHARGER
+1232	C0012	1	1	2026-07-07 09:03:14.593133	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1066	CHARGER
+1233	C0012	1	2	2026-07-07 09:03:14.605539	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1070	CHARGER
+1234	CP_TEST_LOCATION	1	2	2026-07-07 09:03:20.34131	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1074	CHARGER
+1235	CHARGER_005	1	1	2026-07-07 09:03:32.202047	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1075	CHARGER
+1236	CP_001	1	1	2026-07-07 09:03:41.151618	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1081	CHARGER
+1237	C0012	1	1	2026-07-07 09:03:44.636064	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1066	CHARGER
+1238	C0012	1	1	2026-07-07 09:03:44.649916	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1066	CHARGER
+1239	CP_TEST_LOCATION	1	2	2026-07-07 09:03:50.391677	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1074	CHARGER
+1240	CHARGER_003	1	2	2026-07-07 09:03:56.177051	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1078	CHARGER
+1241	CHARGER_003	1	2	2026-07-07 09:03:56.18905	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1078	CHARGER
+1242	CHARGER_01	1	1	2026-07-07 09:11:56.713557	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1088	CHARGER
+1243	C0012	1	1	2026-07-07 09:11:59.23932	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1089	CHARGER
+1244	CP_001	1	2	2026-07-07 09:12:02.218438	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1098	CHARGER
+1245	CHARGER_005	1	1	2026-07-07 09:12:11.223829	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1097	CHARGER
+1246	CHARGER_005	1	2	2026-07-07 09:12:11.238826	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1103	CHARGER
+1247	CHARGER_006	1	1	2026-07-07 09:12:38.275819	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1095	CHARGER
+1248	CHARGER_006	1	2	2026-07-07 09:12:38.291793	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1102	CHARGER
+1249	CHARGER_004	1	2	2026-07-07 09:12:44.247691	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1104	CHARGER
+1250	CHARGER_003	1	2	2026-07-07 09:12:47.280804	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1105	CHARGER
+1251	adasd	1	2	2026-07-07 09:12:50.67938	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1090	CHARGER
+1252	CP_TEST_LOCATION	1	1	2026-07-07 09:12:53.36699	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1087	CHARGER
+1253	CP_TEST_LOCATION	1	1	2026-07-07 09:12:53.38738	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1087	CHARGER
+1254	CHARGER_006	1	1	2026-07-07 09:13:08.32235	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1095	CHARGER
+1255	adasd	1	1	2026-07-07 09:13:20.719072	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1086	CHARGER
+1256	CP_TEST_LOCATION	1	1	2026-07-07 09:13:23.421925	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1087	CHARGER
+1257	CP_001	1	1	2026-07-07 09:13:32.334486	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1091	CHARGER
+1258	CHARGER_004	1	2	2026-07-07 09:13:44.344871	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1104	CHARGER
+1259	CHARGER_01	1	1	2026-07-07 09:13:56.889254	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1088	CHARGER
+1260	C0012	1	2	2026-07-07 09:13:59.451955	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1096	CHARGER
+1261	CP_001	1	1	2026-07-07 09:14:02.37939	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1091	CHARGER
+1262	CHARGER_006	1	2	2026-07-07 09:14:08.425698	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1102	CHARGER
+1263	CHARGER_005	1	1	2026-07-07 09:14:11.399054	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1097	CHARGER
+1264	CHARGER_005	1	2	2026-07-07 09:14:11.415599	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1103	CHARGER
+1265	CHARGER_004	1	1	2026-07-07 09:14:14.387593	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1099	CHARGER
+1266	CHARGER_003	1	1	2026-07-07 09:14:17.41525	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1101	CHARGER
+1267	CHARGER_003	1	1	2026-07-07 09:14:47.458407	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1101	CHARGER
+1268	CHARGER_004	1	2	2026-07-07 09:15:14.483475	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1104	CHARGER
+1269	adasd	1	1	2026-07-07 09:15:20.897028	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1086	CHARGER
+1270	adasd	1	1	2026-07-07 09:15:20.907933	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1086	CHARGER
+1271	adasd	1	2	2026-07-07 09:15:20.920399	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1090	CHARGER
+1272	C0012	1	1	2026-07-07 09:15:29.575532	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1089	CHARGER
+1273	CHARGER_005	1	1	2026-07-07 09:15:41.515601	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1097	CHARGER
+1274	CP_TEST_LOCATION	1	2	2026-07-07 09:15:53.686582	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1092	CHARGER
+1275	CHARGER_01	1	1	2026-07-07 09:15:57.06178	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1088	CHARGER
+1276	CHARGER_007	1	1	2026-07-07 09:16:05.742053	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1093	CHARGER
+1277	CHARGER_007	1	2	2026-07-07 09:16:05.762991	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1100	CHARGER
+1278	CHARGER_005	1	1	2026-07-07 09:16:11.561884	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1097	CHARGER
+1279	CHARGER_004	1	2	2026-07-07 09:16:14.568976	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1104	CHARGER
+1280	CP_001	1	1	2026-07-07 09:16:32.620487	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1091	CHARGER
+1281	CHARGER_005	1	1	2026-07-07 09:16:41.601287	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1097	CHARGER
+1282	CHARGER_003	1	1	2026-07-07 09:16:47.64137	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1101	CHARGER
+1283	CP_TEST_LOCATION	1	1	2026-07-07 09:18:29.093897	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1107	CHARGER
+1284	adasd	1	2	2026-07-07 09:19:26.548793	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1110	CHARGER
+1285	CHARGER_004	1	2	2026-07-07 09:19:50.140857	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1124	CHARGER
+1286	CHARGER_003	1	1	2026-07-07 09:19:53.093094	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1121	CHARGER
+1287	CHARGER_01	1	2	2026-07-07 09:20:02.179591	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1114	CHARGER
+1288	CP_001	1	2	2026-07-07 09:20:08.160261	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1118	CHARGER
+1289	CHARGER_006	1	2	2026-07-07 09:20:14.165503	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1122	CHARGER
+1290	CHARGER_003	1	2	2026-07-07 09:20:23.159221	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1125	CHARGER
+1291	CP_TEST_LOCATION	1	2	2026-07-07 09:20:29.257432	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1112	CHARGER
+1292	C0012	1	2	2026-07-07 09:20:35.233892	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1116	CHARGER
+1293	CHARGER_004	1	1	2026-07-07 09:20:50.217526	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1119	CHARGER
+1294	CHARGER_004	1	1	2026-07-07 09:20:50.240001	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1119	CHARGER
+1295	adasd	1	1	2026-07-07 09:20:56.665208	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1106	CHARGER
+1296	CHARGER_01	1	2	2026-07-07 09:21:02.265127	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1114	CHARGER
+1297	CHARGER_01	1	2	2026-07-07 09:21:02.279552	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1114	CHARGER
+1298	CHARGER_007	1	1	2026-07-07 09:21:11.284997	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1113	CHARGER
+1299	CHARGER_003	1	2	2026-07-07 09:21:23.241107	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1125	CHARGER
+1300	C0012	1	2	2026-07-07 09:21:35.325942	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1116	CHARGER
+1301	CHARGER_005	1	2	2026-07-07 09:21:47.451837	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1123	CHARGER
+1302	CHARGER_004	1	1	2026-07-07 09:21:50.306217	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1119	CHARGER
+1303	adasd	1	2	2026-07-07 09:21:56.762991	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1110	CHARGER
+1304	CHARGER_01	1	2	2026-07-07 09:22:02.342009	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1114	CHARGER
+1305	CHARGER_005	1	1	2026-07-07 09:22:17.478728	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1117	CHARGER
+1306	CHARGER_004	1	1	2026-07-07 09:22:20.34855	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1119	CHARGER
+1307	CHARGER_01	1	2	2026-07-07 09:22:32.382871	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1114	CHARGER
+1308	CHARGER_006	1	2	2026-07-07 09:22:44.370303	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1122	CHARGER
+1309	CHARGER_006	1	2	2026-07-07 09:22:44.387997	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1122	CHARGER
+1310	CHARGER_006	1	2	2026-07-07 09:23:14.431005	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1122	CHARGER
+1311	CHARGER_003	1	2	2026-07-07 09:23:23.423473	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1125	CHARGER
+1312	adasd	1	2	2026-07-07 10:51:58.907749	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1130	CHARGER
+1313	CHARGER_004	1	1	2026-07-07 10:52:02.822236	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1128	CHARGER
+1314	CHARGER_004	1	2	2026-07-07 10:52:02.856092	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1134	CHARGER
+1315	CHARGER_01	1	1	2026-07-07 10:52:20.870591	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1139	CHARGER
+1316	adasd	1	1	2026-07-07 10:52:28.904027	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1126	CHARGER
+1317	CHARGER_007	1	1	2026-07-07 10:52:41.820939	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1133	CHARGER
+1318	CHARGER_007	1	2	2026-07-07 10:52:41.853116	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1140	CHARGER
+1319	C0012	1	1	2026-07-07 10:52:47.885726	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1137	CHARGER
+1320	CHARGER_003	1	2	2026-07-07 10:52:59.960919	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1132	CHARGER
+1321	CHARGER_005	1	1	2026-07-07 10:53:05.921397	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1129	CHARGER
+1322	CHARGER_005	1	2	2026-07-07 10:53:05.942983	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1136	CHARGER
+1323	CP_001	1	2	2026-07-07 10:53:14.870583	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1142	CHARGER
+1324	CHARGER_01	1	1	2026-07-07 10:53:21.015195	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1139	CHARGER
+1325	CP_TEST_LOCATION	1	2	2026-07-07 10:53:23.99245	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1145	CHARGER
+1326	CHARGER_004	1	2	2026-07-07 10:53:33.079333	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1134	CHARGER
+1327	CHARGER_005	1	1	2026-07-07 10:53:35.987997	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1129	CHARGER
+1328	CHARGER_006	1	2	2026-07-07 10:53:39.022835	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1138	CHARGER
+1329	CHARGER_007	1	1	2026-07-07 10:53:41.936199	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1133	CHARGER
+1330	CHARGER_01	1	2	2026-07-07 10:53:51.104917	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1144	CHARGER
+1331	CP_TEST_LOCATION	1	2	2026-07-07 10:53:54.097315	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1145	CHARGER
+1332	CP_TEST_LOCATION	1	2	2026-07-07 10:53:54.118643	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1145	CHARGER
+1333	CHARGER_004	1	1	2026-07-07 10:54:03.142068	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1128	CHARGER
+1334	CHARGER_004	1	1	2026-07-07 10:54:03.16564	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1128	CHARGER
+1335	CHARGER_004	1	2	2026-07-07 10:54:03.184402	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1134	CHARGER
+1336	CHARGER_007	1	2	2026-07-07 10:54:11.995195	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1140	CHARGER
+1337	CHARGER_007	1	2	2026-07-07 10:54:12.00968	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1140	CHARGER
+1338	CP_001	1	2	2026-07-07 10:54:14.966257	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1142	CHARGER
+1339	CHARGER_01	1	1	2026-07-07 10:54:21.14221	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1139	CHARGER
+1340	CHARGER_006	1	1	2026-07-07 10:54:39.103497	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1131	CHARGER
+1341	CHARGER_006	1	2	2026-07-07 10:54:39.119571	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1138	CHARGER
+1342	CHARGER_007	1	2	2026-07-07 10:54:42.042781	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1140	CHARGER
+1343	CP_001	1	2	2026-07-07 10:54:45.017928	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1142	CHARGER
+1344	CP_001	1	2	2026-07-07 10:54:45.032237	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1142	CHARGER
+1345	adasd	1	2	2026-07-07 10:54:59.19559	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1130	CHARGER
+1346	CHARGER_007	1	1	2026-07-07 10:55:12.082918	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1133	CHARGER
+1347	CHARGER_003	1	1	2026-07-07 10:55:30.261097	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	3	1127	CHARGER
+1348	CHARGER_006	1	1	2026-07-07 10:55:39.205415	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1131	CHARGER
+1349	CHARGER_006	1	2	2026-07-07 10:55:39.223784	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1138	CHARGER
+1350	C0012	1	2	2026-07-07 10:55:48.25648	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1143	CHARGER
+1351	CHARGER_005	1	1	2026-07-07 10:56:06.239829	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1129	CHARGER
+1352	CHARGER_005	1	2	2026-07-07 10:56:06.267794	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1136	CHARGER
+1353	C0012	1	1	2026-07-07 10:56:18.288586	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1137	CHARGER
+1354	CP_TEST_LOCATION	1	1	2026-07-07 10:56:24.308826	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	1	1141	CHARGER
+1355	CHARGER_007	1	1	2026-07-07 10:56:42.224363	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1133	CHARGER
+1356	C0012	1	1	2026-07-07 10:56:48.33366	VoltageSpike	Voltage spike detected	f	\N	\N	WARNING	3	1137	CHARGER
+1357	CP_TEST_LOCATION	1	2	2026-07-07 10:56:54.389673	CurrentDrop	Current dropped during active charging	f	\N	\N	WARNING	1	1145	CHARGER
+\.
+
+
+--
+-- Data for Name: billing_records; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.billing_records (id, billed_at, company_id, currency, customer_id, energy_kwh, rate_per_kwh, site_id, status, total_amount, transaction_id) FROM stdin;
+21	2026-06-30 08:56:37.811249	1	INR	1	0.2910	15.0000	3	GENERATED	4.37	216
+22	2026-06-30 08:56:37.858304	1	INR	2	0.1960	15.0000	3	GENERATED	2.94	220
+23	2026-06-30 08:56:40.606114	1	INR	3	0.2140	15.0000	3	GENERATED	3.21	217
+24	2026-06-30 08:56:40.661277	1	INR	4	0.2440	15.0000	3	GENERATED	3.66	222
+25	2026-06-30 08:56:43.613067	1	INR	5	0.1760	15.0000	3	GENERATED	2.64	218
+26	2026-06-30 08:56:43.654311	1	INR	6	0.1550	15.0000	3	GENERATED	2.33	224
+27	2026-06-30 08:56:46.594179	1	INR	7	0.1420	15.0000	1	GENERATED	2.13	219
+28	2026-06-30 08:56:46.709186	1	INR	8	0.2050	15.0000	1	GENERATED	3.08	226
+29	2026-06-30 08:56:49.644967	1	INR	9	0.1810	15.0000	1	GENERATED	2.72	221
+30	2026-06-30 08:56:49.689455	1	INR	10	0.1200	15.0000	1	GENERATED	1.80	228
+31	2026-06-30 08:56:52.58467	1	INR	11	0.2580	15.0000	1	GENERATED	3.87	223
+32	2026-06-30 08:56:52.627153	1	INR	12	0.2220	15.0000	1	GENERATED	3.33	230
+33	2026-06-30 08:56:55.579897	1	INR	13	0.1270	15.0000	3	GENERATED	1.91	225
+34	2026-06-30 08:56:55.631982	1	INR	14	0.1770	15.0000	3	GENERATED	2.66	232
+35	2026-06-30 08:56:58.583872	1	INR	15	0.2190	15.0000	1	GENERATED	3.29	227
+36	2026-06-30 08:56:58.624581	1	INR	16	0.0530	15.0000	1	GENERATED	0.80	233
+37	2026-06-30 08:57:01.609007	1	INR	17	0.1080	15.0000	3	GENERATED	1.62	229
+38	2026-06-30 08:57:01.655018	1	INR	18	0.1280	15.0000	3	GENERATED	1.92	234
+39	2026-06-30 08:57:04.590851	1	INR	19	0.1820	15.0000	1	GENERATED	2.73	231
+40	2026-06-30 08:57:04.634321	1	INR	20	0.2710	15.0000	1	GENERATED	4.07	235
+41	2026-06-30 09:00:33.375811	1	INR	5	0.1950	15.0000	1	GENERATED	2.93	236
+42	2026-06-30 09:00:33.684936	1	INR	6	0.1730	15.0000	1	GENERATED	2.60	240
+43	2026-06-30 09:00:35.982506	1	INR	7	0.1120	15.0000	3	GENERATED	1.68	237
+44	2026-06-30 09:00:36.035404	1	INR	8	0.1410	15.0000	3	GENERATED	2.12	242
+45	2026-06-30 09:00:38.971073	1	INR	9	0.3200	15.0000	1	GENERATED	4.80	238
+46	2026-06-30 09:00:39.030099	1	INR	10	0.1460	15.0000	1	GENERATED	2.19	244
+47	2026-06-30 09:00:42.035986	1	INR	11	0.2590	15.0000	3	GENERATED	3.89	239
+48	2026-06-30 09:00:42.13244	1	INR	12	0.2450	15.0000	3	GENERATED	3.68	246
+49	2026-06-30 09:00:44.952044	1	INR	13	0.2400	15.0000	3	GENERATED	3.60	241
+50	2026-06-30 09:00:45.000104	1	INR	14	0.1530	15.0000	3	GENERATED	2.30	248
+51	2026-06-30 09:00:47.976909	1	INR	15	0.2420	15.0000	3	GENERATED	3.63	243
+52	2026-06-30 09:00:48.024752	1	INR	16	0.2600	15.0000	3	GENERATED	3.90	249
+53	2026-06-30 09:00:50.982766	1	INR	17	0.2010	15.0000	1	GENERATED	3.02	245
+54	2026-06-30 09:00:51.032976	1	INR	18	0.1420	15.0000	1	GENERATED	2.13	250
+55	2026-06-30 09:00:53.976662	1	INR	19	0.1730	15.0000	1	GENERATED	2.60	247
+56	2026-06-30 09:00:54.029717	1	INR	20	0.2280	15.0000	1	GENERATED	3.42	251
+57	2026-06-30 10:13:34.390619	1	INR	1	1.1700	15.0000	3	GENERATED	17.55	252
+58	2026-06-30 10:13:34.553899	1	INR	2	1.1600	15.0000	3	GENERATED	17.40	256
+59	2026-06-30 10:13:35.949473	1	INR	3	1.1190	15.0000	1	GENERATED	16.79	253
+60	2026-06-30 10:13:36.011365	1	INR	4	1.1150	15.0000	1	GENERATED	16.73	258
+61	2026-06-30 10:13:38.950217	1	INR	5	0.8590	15.0000	3	GENERATED	12.89	254
+62	2026-06-30 10:13:39.00027	1	INR	6	1.1430	15.0000	3	GENERATED	17.15	260
+63	2026-06-30 10:13:41.959902	1	INR	7	0.8450	15.0000	1	GENERATED	12.68	255
+64	2026-06-30 10:13:42.020679	1	INR	8	0.9820	15.0000	1	GENERATED	14.73	262
+65	2026-06-30 10:13:44.921284	1	INR	9	0.7700	15.0000	3	GENERATED	11.55	257
+66	2026-06-30 10:13:45.060642	1	INR	10	1.0360	15.0000	3	GENERATED	15.54	264
+67	2026-06-30 10:13:47.951254	1	INR	11	0.9480	15.0000	3	GENERATED	14.22	259
+68	2026-06-30 10:13:47.999398	1	INR	12	1.2750	15.0000	3	GENERATED	19.13	266
+69	2026-06-30 10:13:50.916028	1	INR	13	0.8060	15.0000	3	GENERATED	12.09	261
+70	2026-06-30 10:13:50.97688	1	INR	14	1.2530	15.0000	3	GENERATED	18.80	268
+71	2026-06-30 10:13:54.068323	1	INR	15	1.0270	15.0000	1	GENERATED	15.41	263
+72	2026-06-30 10:13:54.11534	1	INR	16	1.2370	15.0000	1	GENERATED	18.56	269
+73	2026-06-30 10:13:56.911191	1	INR	17	0.8530	15.0000	1	GENERATED	12.80	265
+74	2026-06-30 10:13:56.967175	1	INR	18	1.0000	15.0000	1	GENERATED	15.00	270
+75	2026-06-30 10:13:59.920316	1	INR	19	1.1620	15.0000	1	GENERATED	17.43	267
+76	2026-06-30 10:13:59.965008	1	INR	20	0.9500	15.0000	1	GENERATED	14.25	271
+77	2026-06-30 10:19:12.851621	1	INR	1	0.9670	15.0000	3	GENERATED	14.51	272
+78	2026-06-30 10:19:12.90225	1	INR	2	0.9600	15.0000	3	GENERATED	14.40	276
+79	2026-06-30 10:19:15.4497	1	INR	3	1.0240	15.0000	3	GENERATED	15.36	273
+80	2026-06-30 10:19:15.49509	1	INR	4	1.1570	15.0000	3	GENERATED	17.36	278
+81	2026-06-30 10:19:18.358588	1	INR	5	0.8460	15.0000	1	GENERATED	12.69	274
+82	2026-06-30 10:19:18.396707	1	INR	6	1.0050	15.0000	1	GENERATED	15.08	280
+83	2026-06-30 10:19:21.431246	1	INR	7	1.0620	15.0000	3	GENERATED	15.93	275
+84	2026-06-30 10:19:21.474825	1	INR	8	0.9970	15.0000	3	GENERATED	14.96	282
+85	2026-06-30 10:19:24.389607	1	INR	9	0.9770	15.0000	1	GENERATED	14.66	277
+86	2026-06-30 10:19:24.431932	1	INR	10	0.9280	15.0000	1	GENERATED	13.92	284
+87	2026-06-30 10:19:27.420925	1	INR	11	1.1620	15.0000	3	GENERATED	17.43	279
+88	2026-06-30 10:19:27.462755	1	INR	12	0.9650	15.0000	3	GENERATED	14.48	286
+89	2026-06-30 10:19:30.451701	1	INR	13	1.2790	15.0000	1	GENERATED	19.19	281
+90	2026-06-30 10:19:30.490868	1	INR	14	1.1650	15.0000	1	GENERATED	17.48	288
+91	2026-06-30 10:19:33.516792	1	INR	15	0.9420	15.0000	1	GENERATED	14.13	283
+92	2026-06-30 10:19:33.569265	1	INR	16	0.9870	15.0000	1	GENERATED	14.81	289
+93	2026-06-30 10:19:36.46608	1	INR	17	1.1210	15.0000	1	GENERATED	16.82	285
+94	2026-06-30 10:19:36.514555	1	INR	18	0.8240	15.0000	1	GENERATED	12.36	290
+95	2026-06-30 10:19:39.371335	1	INR	19	1.1200	15.0000	3	GENERATED	16.80	287
+96	2026-06-30 10:19:39.433823	1	INR	20	1.0860	15.0000	3	GENERATED	16.29	291
+97	2026-06-30 10:31:28.291471	1	INR	1	1.2390	15.0000	1	GENERATED	18.59	292
+98	2026-06-30 10:31:28.347778	1	INR	2	0.9500	15.0000	1	GENERATED	14.25	296
+99	2026-06-30 10:31:30.849201	1	INR	3	0.9380	15.0000	3	GENERATED	14.07	293
+100	2026-06-30 10:31:30.890094	1	INR	4	0.8570	15.0000	3	GENERATED	12.86	298
+101	2026-06-30 10:31:34.054768	1	INR	5	1.0580	15.0000	1	GENERATED	15.87	294
+102	2026-06-30 10:31:34.107444	1	INR	6	1.1370	15.0000	1	GENERATED	17.06	300
+103	2026-06-30 10:31:36.918929	1	INR	7	1.1320	15.0000	3	GENERATED	16.98	295
+104	2026-06-30 10:31:36.97528	1	INR	8	0.9450	15.0000	3	GENERATED	14.18	302
+105	2026-06-30 10:31:39.817981	1	INR	9	1.3730	15.0000	1	GENERATED	20.60	297
+106	2026-06-30 10:31:39.869071	1	INR	10	1.1010	15.0000	1	GENERATED	16.52	304
+107	2026-06-30 10:31:42.957733	1	INR	11	1.0290	15.0000	1	GENERATED	15.44	299
+108	2026-06-30 10:31:43.00207	1	INR	12	0.8340	15.0000	1	GENERATED	12.51	306
+109	2026-06-30 10:31:45.802578	1	INR	13	0.9820	15.0000	1	GENERATED	14.73	301
+110	2026-06-30 10:31:45.839632	1	INR	14	1.1600	15.0000	1	GENERATED	17.40	308
+111	2026-06-30 10:31:48.878729	1	INR	15	1.0240	15.0000	3	GENERATED	15.36	303
+112	2026-06-30 10:31:48.930035	1	INR	16	0.9930	15.0000	3	GENERATED	14.90	309
+113	2026-06-30 10:31:51.906314	1	INR	17	1.0920	15.0000	3	GENERATED	16.38	305
+114	2026-06-30 10:31:51.954363	1	INR	18	1.1970	15.0000	3	GENERATED	17.96	310
+115	2026-06-30 10:31:54.906389	1	INR	19	0.9090	15.0000	3	GENERATED	13.64	307
+116	2026-06-30 10:31:54.952489	1	INR	20	0.8790	15.0000	3	GENERATED	13.19	311
+117	2026-06-30 10:45:20.716462	1	INR	1	1.2220	15.0000	1	GENERATED	18.33	312
+118	2026-06-30 10:45:20.773816	1	INR	2	1.0500	15.0000	1	GENERATED	15.75	316
+119	2026-06-30 10:45:23.212378	1	INR	3	1.3230	15.0000	1	GENERATED	19.85	313
+120	2026-06-30 10:45:23.264734	1	INR	4	0.7700	15.0000	1	GENERATED	11.55	318
+121	2026-06-30 10:45:26.61658	1	INR	5	1.1870	15.0000	1	GENERATED	17.81	314
+122	2026-06-30 10:45:26.819603	1	INR	6	0.9020	15.0000	1	GENERATED	13.53	320
+123	2026-06-30 10:45:29.247594	1	INR	7	1.1410	15.0000	3	GENERATED	17.12	315
+124	2026-06-30 10:45:29.28788	1	INR	8	1.0760	15.0000	3	GENERATED	16.14	322
+125	2026-06-30 10:45:32.238249	1	INR	9	1.1140	15.0000	3	GENERATED	16.71	317
+126	2026-06-30 10:45:32.27877	1	INR	10	1.0710	15.0000	3	GENERATED	16.07	324
+127	2026-06-30 10:45:35.263141	1	INR	11	1.0330	15.0000	3	GENERATED	15.50	319
+128	2026-06-30 10:45:35.301778	1	INR	12	0.8670	15.0000	3	GENERATED	13.01	326
+129	2026-06-30 10:45:38.257556	1	INR	13	1.3150	15.0000	1	GENERATED	19.73	321
+130	2026-06-30 10:45:38.29419	1	INR	14	1.1680	15.0000	1	GENERATED	17.52	328
+131	2026-06-30 10:45:41.215898	1	INR	15	1.0680	15.0000	3	GENERATED	16.02	323
+132	2026-06-30 10:45:41.252223	1	INR	16	0.9990	15.0000	3	GENERATED	14.99	329
+133	2026-06-30 10:45:44.192654	1	INR	17	1.1340	15.0000	1	GENERATED	17.01	325
+134	2026-06-30 10:45:44.231543	1	INR	18	1.0870	15.0000	1	GENERATED	16.31	330
+135	2026-06-30 10:45:47.224477	1	INR	19	0.9300	15.0000	3	GENERATED	13.95	327
+136	2026-06-30 10:45:47.260104	1	INR	20	0.8540	15.0000	3	GENERATED	12.81	331
+137	2026-06-30 10:57:57.028139	1	INR	1	1.1270	15.0000	1	GENERATED	16.91	332
+138	2026-06-30 10:57:57.077523	1	INR	2	1.0410	15.0000	1	GENERATED	15.62	336
+139	2026-06-30 10:57:59.575406	1	INR	3	0.9290	15.0000	1	GENERATED	13.94	333
+140	2026-06-30 10:57:59.619512	1	INR	4	0.7770	15.0000	1	GENERATED	11.66	338
+141	2026-06-30 10:58:02.519212	1	INR	5	0.7450	15.0000	3	GENERATED	11.18	334
+142	2026-06-30 10:58:02.562433	1	INR	6	1.3100	15.0000	3	GENERATED	19.65	340
+143	2026-06-30 10:58:05.593441	1	INR	7	1.1130	15.0000	3	GENERATED	16.70	335
+144	2026-06-30 10:58:05.626957	1	INR	8	1.1980	15.0000	3	GENERATED	17.97	342
+145	2026-06-30 10:58:08.59911	1	INR	9	0.9470	15.0000	3	GENERATED	14.21	337
+146	2026-06-30 10:58:08.641865	1	INR	10	0.7460	15.0000	3	GENERATED	11.19	344
+147	2026-06-30 10:58:11.60652	1	INR	11	1.0910	15.0000	1	GENERATED	16.37	339
+148	2026-06-30 10:58:11.640308	1	INR	12	0.9270	15.0000	1	GENERATED	13.91	346
+149	2026-06-30 10:58:14.532255	1	INR	13	0.9820	15.0000	3	GENERATED	14.73	341
+150	2026-06-30 10:58:14.565737	1	INR	14	0.7880	15.0000	3	GENERATED	11.82	348
+151	2026-06-30 10:58:17.556515	1	INR	15	0.9960	15.0000	1	GENERATED	14.94	343
+152	2026-06-30 10:58:17.597109	1	INR	16	1.1220	15.0000	1	GENERATED	16.83	349
+153	2026-06-30 10:58:20.582315	1	INR	17	1.0870	15.0000	3	GENERATED	16.31	345
+154	2026-06-30 10:58:20.618837	1	INR	18	1.0000	15.0000	3	GENERATED	15.00	350
+155	2026-06-30 10:58:23.575557	1	INR	19	1.0880	15.0000	1	GENERATED	16.32	347
+156	2026-06-30 10:58:23.618401	1	INR	20	0.9790	15.0000	1	GENERATED	14.69	351
+157	2026-06-30 11:04:06.775236	1	INR	1	0.8840	15.0000	1	GENERATED	13.26	352
+158	2026-06-30 11:04:06.81207	1	INR	2	0.8990	15.0000	1	GENERATED	13.49	356
+159	2026-06-30 11:04:09.499894	1	INR	3	1.1830	15.0000	3	GENERATED	17.75	353
+160	2026-06-30 11:04:09.531058	1	INR	4	1.2330	15.0000	3	GENERATED	18.50	358
+161	2026-06-30 11:04:12.498952	1	INR	5	0.8850	15.0000	1	GENERATED	13.28	354
+162	2026-06-30 11:04:12.538708	1	INR	6	1.0420	15.0000	1	GENERATED	15.63	360
+163	2026-06-30 11:04:15.588301	1	INR	7	0.9510	15.0000	3	GENERATED	14.27	355
+164	2026-06-30 11:04:15.645397	1	INR	8	1.0890	15.0000	3	GENERATED	16.34	362
+165	2026-06-30 11:04:18.500262	1	INR	9	0.9150	15.0000	1	GENERATED	13.73	357
+166	2026-06-30 11:04:18.533942	1	INR	10	1.2990	15.0000	1	GENERATED	19.49	364
+167	2026-06-30 11:04:21.472573	1	INR	11	1.0490	15.0000	3	GENERATED	15.74	359
+168	2026-06-30 11:04:21.504715	1	INR	12	1.0020	15.0000	3	GENERATED	15.03	366
+169	2026-06-30 11:04:24.511459	1	INR	13	1.0900	15.0000	3	GENERATED	16.35	361
+170	2026-06-30 11:04:24.5439	1	INR	14	0.9510	15.0000	3	GENERATED	14.27	368
+171	2026-06-30 11:04:27.450522	1	INR	15	0.9760	15.0000	3	GENERATED	14.64	363
+172	2026-06-30 11:04:27.48459	1	INR	16	0.9980	15.0000	3	GENERATED	14.97	369
+173	2026-06-30 11:04:30.463916	1	INR	17	0.8310	15.0000	1	GENERATED	12.47	365
+174	2026-06-30 11:04:30.497685	1	INR	18	1.1270	15.0000	1	GENERATED	16.91	370
+175	2026-06-30 11:04:33.483167	1	INR	19	0.8810	15.0000	1	GENERATED	13.22	367
+176	2026-06-30 11:04:33.527967	1	INR	20	1.1210	15.0000	1	GENERATED	16.82	371
+177	2026-06-30 11:27:03.463517	1	INR	1	1.1110	15.0000	1	GENERATED	16.67	372
+178	2026-06-30 11:27:03.666095	1	INR	2	1.0850	15.0000	1	GENERATED	16.28	376
+179	2026-06-30 11:27:05.42234	1	INR	3	0.5900	15.0000	1	GENERATED	8.85	373
+180	2026-06-30 11:27:05.489192	1	INR	4	0.8110	15.0000	1	GENERATED	12.17	378
+181	2026-06-30 11:27:08.412936	1	INR	5	0.9240	15.0000	1	GENERATED	13.86	374
+182	2026-06-30 11:27:08.460437	1	INR	6	0.7580	15.0000	1	GENERATED	11.37	380
+183	2026-06-30 11:27:11.422125	1	INR	7	1.2720	15.0000	3	GENERATED	19.08	375
+184	2026-06-30 11:27:11.475518	1	INR	8	1.0530	15.0000	3	GENERATED	15.80	382
+185	2026-06-30 11:27:14.437381	1	INR	9	1.1300	15.0000	1	GENERATED	16.95	377
+186	2026-06-30 11:27:14.496725	1	INR	10	1.0270	15.0000	1	GENERATED	15.41	384
+187	2026-06-30 11:27:17.398617	1	INR	11	1.1340	15.0000	3	GENERATED	17.01	379
+188	2026-06-30 11:27:17.46187	1	INR	12	1.0980	15.0000	3	GENERATED	16.47	386
+189	2026-06-30 11:27:20.435596	1	INR	13	1.0300	15.0000	1	GENERATED	15.45	381
+190	2026-06-30 11:27:20.480979	1	INR	14	0.9740	15.0000	1	GENERATED	14.61	388
+191	2026-06-30 11:27:23.392789	1	INR	15	0.7780	15.0000	3	GENERATED	11.67	383
+192	2026-06-30 11:27:23.434173	1	INR	16	1.1420	15.0000	3	GENERATED	17.13	389
+193	2026-06-30 11:27:26.413357	1	INR	17	1.0120	15.0000	3	GENERATED	15.18	385
+194	2026-06-30 11:27:26.475594	1	INR	18	0.9540	15.0000	3	GENERATED	14.31	390
+195	2026-06-30 11:27:29.415479	1	INR	19	1.0900	15.0000	3	GENERATED	16.35	387
+196	2026-06-30 11:27:29.454109	1	INR	20	1.1700	15.0000	3	GENERATED	17.55	391
+197	2026-06-30 11:39:03.566011	1	INR	1	0.9670	15.0000	1	GENERATED	14.51	392
+198	2026-06-30 11:39:03.706519	1	INR	2	1.0960	15.0000	1	GENERATED	16.44	396
+199	2026-06-30 11:39:06.132638	1	INR	3	0.9580	15.0000	3	GENERATED	14.37	393
+200	2026-06-30 11:39:06.198432	1	INR	4	0.9300	15.0000	3	GENERATED	13.95	398
+201	2026-06-30 11:39:09.118792	1	INR	5	1.2990	15.0000	1	GENERATED	19.49	394
+202	2026-06-30 11:39:09.18301	1	INR	6	0.9160	15.0000	1	GENERATED	13.74	400
+203	2026-06-30 11:39:12.08846	1	INR	7	1.2000	15.0000	3	GENERATED	18.00	395
+204	2026-06-30 11:39:12.147792	1	INR	8	0.9510	15.0000	3	GENERATED	14.27	402
+205	2026-06-30 11:39:15.138314	1	INR	9	0.7540	15.0000	1	GENERATED	11.31	397
+206	2026-06-30 11:39:15.198313	1	INR	10	0.9380	15.0000	1	GENERATED	14.07	404
+207	2026-06-30 11:39:18.120114	1	INR	11	1.0420	15.0000	3	GENERATED	15.63	399
+208	2026-06-30 11:39:18.192045	1	INR	12	1.1480	15.0000	3	GENERATED	17.22	406
+209	2026-06-30 11:39:21.137828	1	INR	13	1.1890	15.0000	3	GENERATED	17.84	401
+210	2026-06-30 11:39:21.194602	1	INR	14	1.2190	15.0000	3	GENERATED	18.29	408
+211	2026-06-30 11:39:24.077418	1	INR	15	1.2730	15.0000	3	GENERATED	19.10	403
+212	2026-06-30 11:39:24.132914	1	INR	16	1.0300	15.0000	3	GENERATED	15.45	409
+213	2026-06-30 11:39:27.18574	1	INR	17	0.9520	15.0000	1	GENERATED	14.28	405
+214	2026-06-30 11:39:27.254984	1	INR	18	1.0220	15.0000	1	GENERATED	15.33	410
+215	2026-06-30 11:39:30.04813	1	INR	19	1.0700	15.0000	1	GENERATED	16.05	407
+216	2026-06-30 11:39:30.093847	1	INR	20	0.9350	15.0000	1	GENERATED	14.03	411
+217	2026-06-30 11:52:38.786948	1	INR	1	0.8840	15.0000	3	GENERATED	13.26	412
+218	2026-06-30 11:52:38.843974	1	INR	2	0.7500	15.0000	3	GENERATED	11.25	416
+219	2026-06-30 11:52:41.498607	1	INR	3	0.8420	15.0000	1	GENERATED	12.63	413
+220	2026-06-30 11:52:41.54497	1	INR	4	0.9800	15.0000	1	GENERATED	14.70	418
+221	2026-06-30 11:52:44.535531	1	INR	5	0.9030	15.0000	3	GENERATED	13.55	414
+222	2026-06-30 11:52:44.582231	1	INR	6	1.1220	15.0000	3	GENERATED	16.83	420
+223	2026-06-30 11:52:47.540819	1	INR	7	1.3280	15.0000	1	GENERATED	19.92	415
+224	2026-06-30 11:52:47.59135	1	INR	8	0.7230	15.0000	1	GENERATED	10.85	422
+225	2026-06-30 11:52:50.481537	1	INR	9	0.7720	15.0000	3	GENERATED	11.58	417
+226	2026-06-30 11:52:50.525382	1	INR	10	1.2400	15.0000	3	GENERATED	18.60	424
+227	2026-06-30 11:52:53.509632	1	INR	11	0.9520	15.0000	3	GENERATED	14.28	419
+228	2026-06-30 11:52:53.55417	1	INR	12	1.2020	15.0000	3	GENERATED	18.03	426
+229	2026-06-30 11:52:56.493559	1	INR	13	1.0670	15.0000	3	GENERATED	16.01	421
+230	2026-06-30 11:52:56.554516	1	INR	14	1.0640	15.0000	3	GENERATED	15.96	428
+231	2026-06-30 11:52:59.593832	1	INR	15	0.9340	15.0000	1	GENERATED	14.01	423
+232	2026-06-30 11:52:59.644256	1	INR	16	1.0030	15.0000	1	GENERATED	15.05	429
+233	2026-06-30 11:53:02.58822	1	INR	17	0.8880	15.0000	1	GENERATED	13.32	425
+234	2026-06-30 11:53:02.628812	1	INR	18	1.3140	15.0000	1	GENERATED	19.71	430
+235	2026-06-30 11:53:05.480704	1	INR	19	0.8700	15.0000	1	GENERATED	13.05	427
+236	2026-06-30 11:53:05.526749	1	INR	20	1.1020	15.0000	1	GENERATED	16.53	431
+237	2026-06-30 12:01:32.363265	1	INR	1	0.9540	15.0000	3	GENERATED	14.31	432
+238	2026-06-30 12:01:32.433638	1	INR	2	1.0570	15.0000	3	GENERATED	15.86	436
+239	2026-06-30 12:01:35.026866	1	INR	3	1.1580	15.0000	1	GENERATED	17.37	433
+240	2026-06-30 12:01:35.085357	1	INR	4	0.8640	15.0000	1	GENERATED	12.96	438
+241	2026-06-30 12:01:37.990036	1	INR	5	0.9820	15.0000	3	GENERATED	14.73	434
+242	2026-06-30 12:01:38.043224	1	INR	6	0.9440	15.0000	3	GENERATED	14.16	440
+243	2026-06-30 12:01:41.019057	1	INR	7	1.3570	15.0000	1	GENERATED	20.36	435
+244	2026-06-30 12:01:41.07303	1	INR	8	0.9180	15.0000	1	GENERATED	13.77	442
+245	2026-06-30 12:01:43.973544	1	INR	9	0.9520	15.0000	3	GENERATED	14.28	437
+246	2026-06-30 12:01:44.017171	1	INR	10	1.1340	15.0000	3	GENERATED	17.01	444
+247	2026-06-30 12:01:46.984477	1	INR	11	0.7770	15.0000	3	GENERATED	11.66	439
+248	2026-06-30 12:01:47.024981	1	INR	12	1.0680	15.0000	3	GENERATED	16.02	446
+249	2026-06-30 12:01:49.959439	1	INR	13	0.9930	15.0000	3	GENERATED	14.90	441
+250	2026-06-30 12:01:50.027949	1	INR	14	0.7360	15.0000	3	GENERATED	11.04	448
+251	2026-06-30 12:01:52.978822	1	INR	15	0.9450	15.0000	1	GENERATED	14.18	443
+252	2026-06-30 12:01:53.030001	1	INR	16	1.1400	15.0000	1	GENERATED	17.10	449
+253	2026-06-30 12:01:55.945132	1	INR	17	1.0560	15.0000	1	GENERATED	15.84	445
+254	2026-06-30 12:01:55.992089	1	INR	18	1.1150	15.0000	1	GENERATED	16.73	450
+255	2026-06-30 12:01:58.922672	1	INR	19	1.1280	15.0000	1	GENERATED	16.92	447
+256	2026-06-30 12:01:58.967761	1	INR	20	0.7560	15.0000	1	GENERATED	11.34	451
+257	2026-06-30 12:38:13.442001	1	INR	1	1.3470	15.0000	1	GENERATED	20.21	452
+258	2026-06-30 12:38:13.52394	1	INR	2	1.1010	15.0000	1	GENERATED	16.52	456
+259	2026-06-30 12:38:15.655557	1	INR	3	1.1240	15.0000	1	GENERATED	16.86	453
+260	2026-06-30 12:38:15.726827	1	INR	4	1.0850	15.0000	1	GENERATED	16.28	458
+261	2026-06-30 12:38:18.664602	1	INR	5	1.0120	15.0000	3	GENERATED	15.18	454
+262	2026-06-30 12:38:18.71266	1	INR	6	1.0820	15.0000	3	GENERATED	16.23	460
+263	2026-06-30 12:38:21.581888	1	INR	7	0.9740	15.0000	3	GENERATED	14.61	455
+264	2026-06-30 12:38:21.624771	1	INR	8	1.1130	15.0000	3	GENERATED	16.70	462
+265	2026-06-30 12:38:24.590127	1	INR	9	1.1320	15.0000	3	GENERATED	16.98	457
+266	2026-06-30 12:38:24.641576	1	INR	10	1.1690	15.0000	3	GENERATED	17.54	464
+267	2026-06-30 12:38:27.605275	1	INR	11	0.9770	15.0000	1	GENERATED	14.66	459
+268	2026-06-30 12:38:27.65697	1	INR	12	0.8810	15.0000	1	GENERATED	13.22	466
+269	2026-06-30 12:38:30.600108	1	INR	13	1.3080	15.0000	3	GENERATED	19.62	461
+270	2026-06-30 12:38:30.6453	1	INR	14	1.1060	15.0000	3	GENERATED	16.59	468
+271	2026-06-30 12:38:33.610841	1	INR	15	1.0170	15.0000	1	GENERATED	15.26	463
+272	2026-06-30 12:38:33.666228	1	INR	16	0.8790	15.0000	1	GENERATED	13.19	469
+273	2026-06-30 12:38:36.617568	1	INR	17	0.7940	15.0000	3	GENERATED	11.91	465
+274	2026-06-30 12:38:36.657905	1	INR	18	0.8670	15.0000	3	GENERATED	13.01	470
+275	2026-06-30 12:38:39.593933	1	INR	19	0.9790	15.0000	1	GENERATED	14.69	467
+276	2026-06-30 12:38:39.63795	1	INR	20	1.0590	15.0000	1	GENERATED	15.89	471
+497	2026-07-01 10:47:45.344247	1	INR	1	1.0260	15.0000	1	GENERATED	15.39	692
+498	2026-07-01 10:47:45.41906	1	INR	2	0.8160	15.0000	1	GENERATED	12.24	696
+499	2026-07-01 10:47:47.738412	1	INR	3	0.9480	15.0000	1	GENERATED	14.22	693
+500	2026-07-01 10:47:47.784503	1	INR	4	1.0140	15.0000	1	GENERATED	15.21	698
+501	2026-07-01 10:47:50.666295	1	INR	5	1.0270	15.0000	3	GENERATED	15.41	694
+502	2026-07-01 10:47:50.710868	1	INR	6	0.9230	15.0000	3	GENERATED	13.85	700
+503	2026-07-01 10:47:53.623349	1	INR	7	1.2010	15.0000	1	GENERATED	18.02	695
+504	2026-07-01 10:47:53.67153	1	INR	8	0.9440	15.0000	1	GENERATED	14.16	702
+505	2026-07-01 10:47:56.591027	1	INR	9	1.1070	15.0000	3	GENERATED	16.61	697
+506	2026-07-01 10:47:56.647751	1	INR	10	0.8970	15.0000	3	GENERATED	13.46	704
+507	2026-07-01 10:47:59.641826	1	INR	11	0.7760	15.0000	1	GENERATED	11.64	699
+508	2026-07-01 10:47:59.68948	1	INR	12	0.9000	15.0000	1	GENERATED	13.50	706
+509	2026-07-01 10:48:02.711666	1	INR	13	0.7340	15.0000	3	GENERATED	11.01	701
+510	2026-07-01 10:48:02.761234	1	INR	14	1.0320	15.0000	3	GENERATED	15.48	708
+511	2026-07-01 10:48:05.628495	1	INR	15	1.1330	15.0000	3	GENERATED	17.00	703
+512	2026-07-01 10:48:05.666361	1	INR	16	1.1210	15.0000	3	GENERATED	16.82	709
+513	2026-07-01 10:48:08.665764	1	INR	17	1.0070	15.0000	3	GENERATED	15.11	705
+514	2026-07-01 10:48:08.709019	1	INR	18	0.6580	15.0000	3	GENERATED	9.87	710
+515	2026-07-01 10:48:11.590798	1	INR	19	1.1110	15.0000	1	GENERATED	16.67	707
+516	2026-07-01 10:48:11.638176	1	INR	20	1.0670	15.0000	1	GENERATED	16.01	711
+557	2026-07-03 05:01:14.853555	1	INR	9	1.0610	15.0000	1	GENERATED	15.92	752
+558	2026-07-03 05:01:15.178563	1	INR	10	0.8320	15.0000	1	GENERATED	12.48	756
+559	2026-07-03 05:01:16.083215	1	INR	11	1.2990	15.0000	3	GENERATED	19.49	753
+560	2026-07-03 05:01:16.232007	1	INR	12	0.9340	15.0000	3	GENERATED	14.01	758
+517	2026-07-01 11:59:55.910037	1	INR	1	1.2140	15.0000	3	GENERATED	18.21	712
+518	2026-07-01 11:59:56.004179	1	INR	2	0.8930	15.0000	3	GENERATED	13.40	716
+519	2026-07-01 11:59:58.183257	1	INR	3	0.9690	15.0000	1	GENERATED	14.54	713
+520	2026-07-01 11:59:58.241962	1	INR	4	0.8840	15.0000	1	GENERATED	13.26	718
+521	2026-07-01 12:00:01.113659	1	INR	5	1.3850	15.0000	1	GENERATED	20.78	714
+522	2026-07-01 12:00:01.15748	1	INR	6	1.0060	15.0000	1	GENERATED	15.09	720
+523	2026-07-01 12:00:04.133111	1	INR	7	1.0860	15.0000	1	GENERATED	16.29	715
+524	2026-07-01 12:00:04.178012	1	INR	8	1.1290	15.0000	1	GENERATED	16.94	722
+525	2026-07-01 12:00:07.116438	1	INR	9	0.9750	15.0000	3	GENERATED	14.63	717
+526	2026-07-01 12:00:07.184463	1	INR	10	1.1290	15.0000	3	GENERATED	16.94	724
+527	2026-07-01 12:00:10.167585	1	INR	11	1.0040	15.0000	3	GENERATED	15.06	719
+528	2026-07-01 12:00:10.214741	1	INR	12	0.7900	15.0000	3	GENERATED	11.85	726
+529	2026-07-01 12:00:13.217393	1	INR	13	1.0040	15.0000	3	GENERATED	15.06	721
+530	2026-07-01 12:00:13.260302	1	INR	14	0.9720	15.0000	3	GENERATED	14.58	728
+531	2026-07-01 12:00:16.098836	1	INR	15	1.0520	15.0000	1	GENERATED	15.78	723
+532	2026-07-01 12:00:16.138205	1	INR	16	1.0460	15.0000	1	GENERATED	15.69	729
+533	2026-07-01 12:00:19.064093	1	INR	17	0.9630	15.0000	3	GENERATED	14.45	725
+534	2026-07-01 12:00:19.103694	1	INR	18	1.0290	15.0000	3	GENERATED	15.44	730
+535	2026-07-01 12:00:22.096954	1	INR	19	1.2950	15.0000	1	GENERATED	19.43	727
+536	2026-07-01 12:00:22.137646	1	INR	20	1.0350	15.0000	1	GENERATED	15.53	731
+561	2026-07-03 05:01:18.965402	1	INR	13	1.0960	15.0000	3	GENERATED	16.44	754
+562	2026-07-03 05:01:19.040344	1	INR	14	0.7850	15.0000	3	GENERATED	11.78	760
+563	2026-07-03 05:01:21.976773	1	INR	15	1.0350	15.0000	3	GENERATED	15.53	755
+564	2026-07-03 05:01:22.08678	1	INR	16	1.3680	15.0000	3	GENERATED	20.52	761
+565	2026-07-03 05:01:25.064583	1	INR	17	1.2130	15.0000	1	GENERATED	18.20	757
+566	2026-07-03 05:01:25.251792	1	INR	18	0.9050	15.0000	1	GENERATED	13.58	762
+567	2026-07-03 05:01:28.232203	1	INR	19	0.8930	15.0000	1	GENERATED	13.40	759
+568	2026-07-03 05:01:28.358268	1	INR	20	0.9210	15.0000	1	GENERATED	13.82	763
+640	2026-07-03 09:55:19.411918	1	INR	12	1.0470	15.0000	3	GENERATED	15.71	838
+641	2026-07-03 09:55:22.381251	1	INR	13	1.0810	15.0000	3	GENERATED	16.22	833
+642	2026-07-03 09:55:22.427619	1	INR	14	0.9290	15.0000	3	GENERATED	13.94	840
+643	2026-07-03 09:55:25.316301	1	INR	15	0.7690	15.0000	3	GENERATED	11.54	835
+644	2026-07-03 09:55:25.362614	1	INR	16	0.7390	15.0000	3	GENERATED	11.09	841
+645	2026-07-03 09:55:28.307806	1	INR	17	0.8120	15.0000	1	GENERATED	12.18	837
+646	2026-07-03 09:55:28.345797	1	INR	18	1.1530	15.0000	1	GENERATED	17.30	842
+647	2026-07-03 09:55:31.450783	1	INR	19	1.0390	15.0000	3	GENERATED	15.59	839
+648	2026-07-03 09:55:31.510267	1	INR	20	1.1040	15.0000	3	GENERATED	16.56	843
+669	2026-07-03 11:27:47.840241	1	INR	1	1.2740	15.0000	1	GENERATED	19.11	864
+670	2026-07-03 11:27:47.89998	1	INR	2	0.8950	15.0000	1	GENERATED	13.43	868
+671	2026-07-03 11:27:49.573381	1	INR	3	1.0640	15.0000	3	GENERATED	15.96	865
+672	2026-07-03 11:27:49.623108	1	INR	4	1.0240	15.0000	3	GENERATED	15.36	870
+673	2026-07-03 11:27:52.612731	1	INR	5	0.8250	15.0000	1	GENERATED	12.38	866
+674	2026-07-03 11:27:52.659184	1	INR	6	1.1240	15.0000	1	GENERATED	16.86	872
+675	2026-07-03 11:27:55.492166	1	INR	7	1.0200	15.0000	1	GENERATED	15.30	867
+676	2026-07-03 11:27:55.542469	1	INR	8	0.9220	15.0000	1	GENERATED	13.83	874
+677	2026-07-03 11:27:58.485941	1	INR	9	1.0180	15.0000	1	GENERATED	15.27	869
+678	2026-07-03 11:27:58.526852	1	INR	10	1.0990	15.0000	1	GENERATED	16.49	876
+679	2026-07-03 11:28:01.480956	1	INR	11	1.0000	15.0000	3	GENERATED	15.00	871
+680	2026-07-03 11:28:01.533797	1	INR	12	0.8100	15.0000	3	GENERATED	12.15	878
+681	2026-07-03 11:28:04.443745	1	INR	13	1.2100	15.0000	3	GENERATED	18.15	873
+682	2026-07-03 11:28:04.493998	1	INR	14	1.1980	15.0000	3	GENERATED	17.97	880
+683	2026-07-03 11:28:07.521628	1	INR	15	0.8290	15.0000	3	GENERATED	12.44	875
+684	2026-07-03 11:28:07.563937	1	INR	16	1.0230	15.0000	3	GENERATED	15.35	881
+685	2026-07-03 11:28:10.581649	1	INR	17	1.1220	15.0000	1	GENERATED	16.83	877
+686	2026-07-03 11:28:10.62938	1	INR	18	0.8520	15.0000	1	GENERATED	12.78	882
+687	2026-07-03 11:28:13.476352	1	INR	19	1.1280	15.0000	3	GENERATED	16.92	879
+688	2026-07-03 11:28:13.519969	1	INR	20	1.1810	15.0000	3	GENERATED	17.72	883
+692	2026-07-03 11:47:57.320752	1	INR	4	0.8970	15.0000	1	GENERATED	13.46	890
+693	2026-07-03 11:48:00.242192	1	INR	5	1.0350	15.0000	1	GENERATED	15.53	886
+694	2026-07-03 11:48:00.2957	1	INR	6	0.8160	15.0000	1	GENERATED	12.24	892
+695	2026-07-03 11:48:03.343109	1	INR	7	0.9060	15.0000	3	GENERATED	13.59	887
+696	2026-07-03 11:48:03.390514	1	INR	8	0.9160	15.0000	3	GENERATED	13.74	894
+697	2026-07-03 11:48:06.292999	1	INR	9	1.1300	15.0000	3	GENERATED	16.95	889
+698	2026-07-03 11:48:06.35105	1	INR	10	1.1100	15.0000	3	GENERATED	16.65	896
+699	2026-07-03 11:48:09.224827	1	INR	11	0.9800	15.0000	3	GENERATED	14.70	891
+700	2026-07-03 11:48:09.267853	1	INR	12	1.2170	15.0000	3	GENERATED	18.26	898
+701	2026-07-03 11:48:12.33789	1	INR	13	0.8320	15.0000	1	GENERATED	12.48	893
+702	2026-07-03 11:48:12.377644	1	INR	14	0.8680	15.0000	1	GENERATED	13.02	900
+703	2026-07-03 11:48:15.19998	1	INR	15	0.8410	15.0000	3	GENERATED	12.62	895
+704	2026-07-03 11:48:15.245041	1	INR	16	1.0570	15.0000	3	GENERATED	15.86	901
+537	2026-07-01 12:26:56.608974	1	INR	1	1.1460	15.0000	3	GENERATED	17.19	732
+538	2026-07-01 12:26:56.69634	1	INR	2	1.1030	15.0000	3	GENERATED	16.55	736
+539	2026-07-01 12:26:58.919677	1	INR	3	1.1260	15.0000	1	GENERATED	16.89	733
+540	2026-07-01 12:26:58.969139	1	INR	4	0.9770	15.0000	1	GENERATED	14.66	738
+541	2026-07-01 12:27:02.020371	1	INR	5	0.9230	15.0000	3	GENERATED	13.85	734
+542	2026-07-01 12:27:02.075692	1	INR	6	1.0700	15.0000	3	GENERATED	16.05	740
+543	2026-07-01 12:27:04.941712	1	INR	7	1.2250	15.0000	1	GENERATED	18.38	735
+544	2026-07-01 12:27:04.978652	1	INR	8	1.1680	15.0000	1	GENERATED	17.52	742
+545	2026-07-01 12:27:07.921771	1	INR	9	1.3930	15.0000	3	GENERATED	20.90	737
+546	2026-07-01 12:27:07.964918	1	INR	10	1.2560	15.0000	3	GENERATED	18.84	744
+547	2026-07-01 12:27:10.926523	1	INR	11	1.1060	15.0000	1	GENERATED	16.59	739
+548	2026-07-01 12:27:10.967824	1	INR	12	0.8910	15.0000	1	GENERATED	13.37	746
+549	2026-07-01 12:27:13.923076	1	INR	13	0.8920	15.0000	1	GENERATED	13.38	741
+550	2026-07-01 12:27:13.969062	1	INR	14	1.2090	15.0000	1	GENERATED	18.14	748
+551	2026-07-01 12:27:16.925978	1	INR	15	1.1250	15.0000	1	GENERATED	16.88	743
+552	2026-07-01 12:27:16.989815	1	INR	16	1.1340	15.0000	1	GENERATED	17.01	749
+553	2026-07-01 12:27:20.032005	1	INR	17	0.9590	15.0000	3	GENERATED	14.39	745
+554	2026-07-01 12:27:20.07872	1	INR	18	1.1170	15.0000	3	GENERATED	16.76	750
+555	2026-07-01 12:27:22.985574	1	INR	19	1.2630	15.0000	3	GENERATED	18.95	747
+556	2026-07-01 12:27:23.023937	1	INR	20	1.1610	15.0000	3	GENERATED	17.42	751
+569	2026-07-03 06:03:36.632594	1	INR	1	1.0310	15.0000	1	GENERATED	15.47	764
+570	2026-07-03 06:03:36.903674	1	INR	2	1.1880	15.0000	1	GENERATED	17.82	768
+571	2026-07-03 06:03:38.722717	1	INR	3	1.1670	15.0000	1	GENERATED	17.51	765
+572	2026-07-03 06:03:38.813405	1	INR	4	1.0540	15.0000	1	GENERATED	15.81	770
+573	2026-07-03 06:03:41.741144	1	INR	5	1.0850	15.0000	3	GENERATED	16.28	766
+574	2026-07-03 06:03:41.883047	1	INR	6	1.0300	15.0000	3	GENERATED	15.45	772
+575	2026-07-03 06:03:44.679522	1	INR	7	1.1030	15.0000	1	GENERATED	16.55	767
+576	2026-07-03 06:03:44.74937	1	INR	8	1.0400	15.0000	1	GENERATED	15.60	774
+577	2026-07-03 06:03:47.724714	1	INR	9	0.9280	15.0000	3	GENERATED	13.92	769
+578	2026-07-03 06:03:47.787402	1	INR	10	0.9770	15.0000	3	GENERATED	14.66	776
+579	2026-07-03 06:03:50.788514	1	INR	11	1.1030	15.0000	1	GENERATED	16.55	771
+580	2026-07-03 06:03:50.842676	1	INR	12	1.0640	15.0000	1	GENERATED	15.96	778
+581	2026-07-03 06:03:53.684019	1	INR	13	1.1610	15.0000	3	GENERATED	17.42	773
+582	2026-07-03 06:03:53.745771	1	INR	14	1.0910	15.0000	3	GENERATED	16.37	780
+583	2026-07-03 06:03:56.635261	1	INR	15	0.9150	15.0000	3	GENERATED	13.73	775
+584	2026-07-03 06:03:56.691774	1	INR	16	0.9300	15.0000	3	GENERATED	13.95	781
+585	2026-07-03 06:03:59.928007	1	INR	17	1.1980	15.0000	3	GENERATED	17.97	777
+586	2026-07-03 06:03:59.983194	1	INR	18	0.9020	15.0000	3	GENERATED	13.53	782
+587	2026-07-03 06:04:02.720464	1	INR	19	0.9020	15.0000	1	GENERATED	13.53	779
+588	2026-07-03 06:04:02.773617	1	INR	20	1.0460	15.0000	1	GENERATED	15.69	783
+649	2026-07-03 11:08:33.009197	1	INR	1	0.8700	15.0000	1	GENERATED	13.05	844
+650	2026-07-03 11:08:33.460393	1	INR	3	1.0430	15.0000	1	GENERATED	15.65	845
+651	2026-07-03 11:08:33.512319	1	INR	2	1.1900	15.0000	1	GENERATED	17.85	849
+652	2026-07-03 11:08:33.553222	1	INR	4	1.1010	15.0000	1	GENERATED	16.52	850
+653	2026-07-03 11:08:33.701949	1	INR	5	1.1490	15.0000	3	GENERATED	17.24	846
+654	2026-07-03 11:08:33.796963	1	INR	6	0.9700	15.0000	3	GENERATED	14.55	852
+655	2026-07-03 11:08:36.211636	1	INR	7	1.0760	15.0000	3	GENERATED	16.14	847
+656	2026-07-03 11:08:36.292996	1	INR	8	0.9010	15.0000	3	GENERATED	13.52	854
+657	2026-07-03 11:08:39.285347	1	INR	9	1.3380	15.0000	3	GENERATED	20.07	848
+658	2026-07-03 11:08:39.41689	1	INR	10	1.0130	15.0000	3	GENERATED	15.20	856
+659	2026-07-03 11:08:42.30571	1	INR	11	1.2540	15.0000	1	GENERATED	18.81	851
+660	2026-07-03 11:08:42.380313	1	INR	12	1.1490	15.0000	1	GENERATED	17.24	858
+689	2026-07-03 11:47:55.014343	1	INR	1	0.7590	15.0000	1	GENERATED	11.39	884
+690	2026-07-03 11:47:55.101096	1	INR	2	0.7610	15.0000	1	GENERATED	11.42	888
+705	2026-07-03 11:48:18.186521	1	INR	17	0.9480	15.0000	1	GENERATED	14.22	897
+706	2026-07-03 11:48:18.226352	1	INR	18	1.1380	15.0000	1	GENERATED	17.07	902
+707	2026-07-03 11:48:21.281964	1	INR	19	1.2250	15.0000	3	GENERATED	18.38	899
+708	2026-07-03 11:48:21.323789	1	INR	20	1.2080	15.0000	3	GENERATED	18.12	903
+709	2026-07-03 11:58:14.032546	1	INR	1	1.0150	15.0000	3	GENERATED	15.23	904
+710	2026-07-03 11:58:14.098015	1	INR	2	0.8890	15.0000	3	GENERATED	13.34	908
+711	2026-07-03 11:58:15.479538	1	INR	3	0.9910	15.0000	1	GENERATED	14.87	905
+712	2026-07-03 11:58:15.51707	1	INR	4	1.0750	15.0000	1	GENERATED	16.13	910
+713	2026-07-03 11:58:18.443829	1	INR	5	0.9720	15.0000	3	GENERATED	14.58	906
+714	2026-07-03 11:58:18.485568	1	INR	6	1.2070	15.0000	3	GENERATED	18.11	912
+715	2026-07-03 11:58:21.489589	1	INR	7	0.7170	15.0000	1	GENERATED	10.76	907
+716	2026-07-03 11:58:21.540928	1	INR	8	1.0160	15.0000	1	GENERATED	15.24	914
+717	2026-07-03 11:58:24.500867	1	INR	9	0.9490	15.0000	1	GENERATED	14.24	909
+718	2026-07-03 11:58:24.54125	1	INR	10	0.8970	15.0000	1	GENERATED	13.46	916
+719	2026-07-03 11:58:27.456957	1	INR	11	1.1350	15.0000	1	GENERATED	17.03	911
+720	2026-07-03 11:58:27.49748	1	INR	12	1.1260	15.0000	1	GENERATED	16.89	918
+589	2026-07-03 08:31:51.051558	1	INR	1	0.7870	15.0000	3	GENERATED	11.81	784
+590	2026-07-03 08:31:51.36951	1	INR	2	0.8030	15.0000	3	GENERATED	12.05	788
+591	2026-07-03 08:31:52.854319	1	INR	3	0.9580	15.0000	1	GENERATED	14.37	785
+592	2026-07-03 08:31:52.940359	1	INR	4	0.8650	15.0000	1	GENERATED	12.98	790
+593	2026-07-03 08:31:55.845072	1	INR	5	1.0520	15.0000	3	GENERATED	15.78	786
+594	2026-07-03 08:31:55.938925	1	INR	6	1.1020	15.0000	3	GENERATED	16.53	792
+595	2026-07-03 08:31:58.896003	1	INR	7	0.9880	15.0000	1	GENERATED	14.82	787
+596	2026-07-03 08:31:59.059479	1	INR	8	1.2660	15.0000	1	GENERATED	18.99	794
+597	2026-07-03 08:32:01.867613	1	INR	9	0.9340	15.0000	3	GENERATED	14.01	789
+598	2026-07-03 08:32:01.982297	1	INR	10	0.8660	15.0000	3	GENERATED	12.99	796
+599	2026-07-03 08:32:04.830518	1	INR	11	0.9320	15.0000	3	GENERATED	13.98	791
+600	2026-07-03 08:32:05.021671	1	INR	12	1.1120	15.0000	3	GENERATED	16.68	798
+601	2026-07-03 08:32:08.236366	1	INR	13	0.9440	15.0000	3	GENERATED	14.16	793
+602	2026-07-03 08:32:08.306282	1	INR	14	0.8310	15.0000	3	GENERATED	12.47	800
+603	2026-07-03 08:32:10.977199	1	INR	15	0.9160	15.0000	1	GENERATED	13.74	795
+604	2026-07-03 08:32:11.05196	1	INR	16	0.9270	15.0000	1	GENERATED	13.91	801
+605	2026-07-03 08:32:14.170268	1	INR	17	0.9590	15.0000	1	GENERATED	14.39	797
+606	2026-07-03 08:32:14.235782	1	INR	18	0.8100	15.0000	1	GENERATED	12.15	802
+607	2026-07-03 08:32:17.063041	1	INR	19	1.2750	15.0000	1	GENERATED	19.13	799
+608	2026-07-03 08:32:17.158601	1	INR	20	1.0980	15.0000	1	GENERATED	16.47	803
+609	2026-07-03 08:37:54.112642	1	INR	1	1.1610	15.0000	1	GENERATED	17.42	804
+610	2026-07-03 08:37:54.153503	1	INR	2	1.0120	15.0000	1	GENERATED	15.18	808
+611	2026-07-03 08:37:56.866465	1	INR	3	0.9890	15.0000	3	GENERATED	14.84	805
+612	2026-07-03 08:37:56.932193	1	INR	4	1.2680	15.0000	3	GENERATED	19.02	810
+613	2026-07-03 08:37:59.685079	1	INR	5	0.8780	15.0000	1	GENERATED	13.17	806
+614	2026-07-03 08:37:59.731606	1	INR	6	1.0590	15.0000	1	GENERATED	15.89	812
+615	2026-07-03 08:38:02.693577	1	INR	7	0.9920	15.0000	3	GENERATED	14.88	807
+616	2026-07-03 08:38:02.739886	1	INR	8	1.0920	15.0000	3	GENERATED	16.38	814
+617	2026-07-03 08:38:05.769946	1	INR	9	1.1320	15.0000	1	GENERATED	16.98	809
+618	2026-07-03 08:38:05.818063	1	INR	10	1.1210	15.0000	1	GENERATED	16.82	816
+619	2026-07-03 08:38:08.698407	1	INR	11	0.9350	15.0000	1	GENERATED	14.03	811
+620	2026-07-03 08:38:08.742862	1	INR	12	1.0910	15.0000	1	GENERATED	16.37	818
+621	2026-07-03 08:38:11.726892	1	INR	13	0.9520	15.0000	1	GENERATED	14.28	813
+622	2026-07-03 08:38:11.766264	1	INR	14	1.2360	15.0000	1	GENERATED	18.54	820
+623	2026-07-03 08:38:14.728416	1	INR	15	1.2680	15.0000	3	GENERATED	19.02	815
+624	2026-07-03 08:38:14.766947	1	INR	16	0.8170	15.0000	3	GENERATED	12.26	821
+625	2026-07-03 08:38:17.865121	1	INR	17	1.1100	15.0000	3	GENERATED	16.65	817
+626	2026-07-03 08:38:17.919003	1	INR	18	0.8190	15.0000	3	GENERATED	12.29	822
+627	2026-07-03 08:38:20.716384	1	INR	19	0.9810	15.0000	3	GENERATED	14.72	819
+628	2026-07-03 08:38:20.754521	1	INR	20	1.2710	15.0000	3	GENERATED	19.07	823
+661	2026-07-03 11:08:45.189642	1	INR	13	0.9780	15.0000	3	GENERATED	14.67	853
+662	2026-07-03 11:08:45.263135	1	INR	14	0.8220	15.0000	3	GENERATED	12.33	860
+663	2026-07-03 11:08:48.141923	1	INR	15	1.1240	15.0000	1	GENERATED	16.86	855
+664	2026-07-03 11:08:48.205911	1	INR	16	1.1120	15.0000	1	GENERATED	16.68	861
+665	2026-07-03 11:08:51.246681	1	INR	17	1.3180	15.0000	3	GENERATED	19.77	857
+666	2026-07-03 11:08:51.315163	1	INR	18	0.9140	15.0000	3	GENERATED	13.71	862
+667	2026-07-03 11:08:54.180279	1	INR	19	1.1020	15.0000	1	GENERATED	16.53	859
+668	2026-07-03 11:08:54.246394	1	INR	20	1.0200	15.0000	1	GENERATED	15.30	863
+691	2026-07-03 11:47:57.244093	1	INR	3	1.1260	15.0000	1	GENERATED	16.89	885
+277	2026-06-30 12:47:45.673215	1	INR	1	0.8950	15.0000	1	GENERATED	13.43	472
+278	2026-06-30 12:47:45.808117	1	INR	2	0.9860	15.0000	1	GENERATED	14.79	476
+279	2026-06-30 12:47:48.288904	1	INR	3	1.0910	15.0000	1	GENERATED	16.37	473
+280	2026-06-30 12:47:48.328612	1	INR	4	1.1070	15.0000	1	GENERATED	16.61	478
+281	2026-06-30 12:47:51.35119	1	INR	5	1.0590	15.0000	1	GENERATED	15.89	474
+282	2026-06-30 12:47:51.394911	1	INR	6	0.9000	15.0000	1	GENERATED	13.50	480
+283	2026-06-30 12:47:54.291613	1	INR	7	1.1040	15.0000	3	GENERATED	16.56	475
+284	2026-06-30 12:47:54.332552	1	INR	8	0.7760	15.0000	3	GENERATED	11.64	482
+285	2026-06-30 12:47:57.304851	1	INR	9	0.8180	15.0000	1	GENERATED	12.27	477
+286	2026-06-30 12:47:57.344008	1	INR	10	0.9530	15.0000	1	GENERATED	14.30	484
+287	2026-06-30 12:48:00.264236	1	INR	11	0.9120	15.0000	3	GENERATED	13.68	479
+288	2026-06-30 12:48:00.303152	1	INR	12	0.8750	15.0000	3	GENERATED	13.13	486
+289	2026-06-30 12:48:03.34071	1	INR	13	1.1210	15.0000	1	GENERATED	16.82	481
+290	2026-06-30 12:48:03.381478	1	INR	14	0.9410	15.0000	1	GENERATED	14.12	488
+291	2026-06-30 12:48:06.295335	1	INR	15	1.1740	15.0000	3	GENERATED	17.61	483
+292	2026-06-30 12:48:06.3386	1	INR	16	0.6300	15.0000	3	GENERATED	9.45	489
+293	2026-06-30 12:48:09.319138	1	INR	17	1.1280	15.0000	3	GENERATED	16.92	485
+294	2026-06-30 12:48:09.367115	1	INR	18	0.9960	15.0000	3	GENERATED	14.94	490
+295	2026-06-30 12:48:12.236234	1	INR	19	0.9560	15.0000	3	GENERATED	14.34	487
+296	2026-06-30 12:48:12.278066	1	INR	20	0.7180	15.0000	3	GENERATED	10.77	491
+297	2026-06-30 12:57:57.296778	1	INR	1	1.0400	15.0000	3	GENERATED	15.60	492
+298	2026-06-30 12:57:57.345537	1	INR	2	0.9440	15.0000	3	GENERATED	14.16	496
+299	2026-06-30 12:57:59.923766	1	INR	3	1.0040	15.0000	3	GENERATED	15.06	493
+300	2026-06-30 12:57:59.961411	1	INR	4	0.8240	15.0000	3	GENERATED	12.36	498
+301	2026-06-30 12:58:02.793784	1	INR	5	0.8910	15.0000	3	GENERATED	13.37	494
+302	2026-06-30 12:58:02.848845	1	INR	6	0.8140	15.0000	3	GENERATED	12.21	500
+303	2026-06-30 12:58:05.779409	1	INR	7	1.1130	15.0000	1	GENERATED	16.70	495
+304	2026-06-30 12:58:05.81933	1	INR	8	0.8180	15.0000	1	GENERATED	12.27	502
+305	2026-06-30 12:58:08.679314	1	INR	9	0.9770	15.0000	1	GENERATED	14.66	497
+306	2026-06-30 12:58:08.730036	1	INR	10	0.9620	15.0000	1	GENERATED	14.43	504
+307	2026-06-30 12:58:11.643237	1	INR	11	1.2460	15.0000	1	GENERATED	18.69	499
+308	2026-06-30 12:58:11.682562	1	INR	12	1.1610	15.0000	1	GENERATED	17.42	506
+309	2026-06-30 12:58:14.679508	1	INR	13	0.9210	15.0000	3	GENERATED	13.82	501
+310	2026-06-30 12:58:14.722816	1	INR	14	0.9760	15.0000	3	GENERATED	14.64	508
+311	2026-06-30 12:58:17.678289	1	INR	15	0.8070	15.0000	1	GENERATED	12.11	503
+312	2026-06-30 12:58:17.72008	1	INR	16	0.8790	15.0000	1	GENERATED	13.19	509
+313	2026-06-30 12:58:20.689186	1	INR	17	1.1770	15.0000	3	GENERATED	17.66	505
+314	2026-06-30 12:58:20.727209	1	INR	18	0.8900	15.0000	3	GENERATED	13.35	510
+315	2026-06-30 12:58:23.731072	1	INR	19	0.8460	15.0000	1	GENERATED	12.69	507
+316	2026-06-30 12:58:23.766969	1	INR	20	1.1070	15.0000	1	GENERATED	16.61	511
+317	2026-07-01 06:40:35.803986	1	INR	3	1.1140	15.0000	1	GENERATED	16.71	512
+318	2026-07-01 06:40:35.843025	1	INR	1	1.0390	15.0000	3	GENERATED	15.59	513
+319	2026-07-01 06:40:35.872031	1	INR	4	0.9060	15.0000	1	GENERATED	13.59	518
+320	2026-07-01 06:40:35.911087	1	INR	2	1.0040	15.0000	3	GENERATED	15.06	517
+321	2026-07-01 06:40:38.075222	1	INR	5	1.0810	15.0000	3	GENERATED	16.22	514
+322	2026-07-01 06:40:38.112872	1	INR	6	1.0150	15.0000	3	GENERATED	15.23	520
+323	2026-07-01 06:40:41.095485	1	INR	7	1.5830	15.0000	1	GENERATED	23.75	515
+324	2026-07-01 06:40:41.130576	1	INR	8	1.0420	15.0000	1	GENERATED	15.63	522
+325	2026-07-01 06:40:44.061558	1	INR	9	0.8810	15.0000	3	GENERATED	13.22	516
+326	2026-07-01 06:40:44.097447	1	INR	10	1.2210	15.0000	3	GENERATED	18.32	524
+327	2026-07-01 06:40:47.020017	1	INR	11	0.9040	15.0000	3	GENERATED	13.56	519
+328	2026-07-01 06:40:47.05559	1	INR	12	1.2330	15.0000	3	GENERATED	18.50	526
+329	2026-07-01 06:40:49.999047	1	INR	13	1.1840	15.0000	3	GENERATED	17.76	521
+330	2026-07-01 06:40:50.045313	1	INR	14	0.8700	15.0000	3	GENERATED	13.05	528
+331	2026-07-01 06:40:53.002517	1	INR	15	1.0490	15.0000	1	GENERATED	15.74	523
+332	2026-07-01 06:40:53.044912	1	INR	16	0.8800	15.0000	1	GENERATED	13.20	529
+333	2026-07-01 06:40:56.059186	1	INR	17	0.9680	15.0000	1	GENERATED	14.52	525
+334	2026-07-01 06:40:56.10046	1	INR	18	0.9100	15.0000	1	GENERATED	13.65	530
+335	2026-07-01 06:40:58.944114	1	INR	19	1.0430	15.0000	1	GENERATED	15.65	527
+336	2026-07-01 06:40:58.981585	1	INR	20	0.8060	15.0000	1	GENERATED	12.09	531
+337	2026-07-01 07:58:54.872257	1	INR	1	0.9020	15.0000	1	GENERATED	13.53	532
+338	2026-07-01 07:58:55.072953	1	INR	2	1.0020	15.0000	1	GENERATED	15.03	536
+339	2026-07-01 07:58:56.597376	1	INR	3	1.0230	15.0000	1	GENERATED	15.35	533
+340	2026-07-01 07:58:56.663646	1	INR	4	0.6950	15.0000	1	GENERATED	10.43	538
+341	2026-07-01 07:58:59.46681	1	INR	5	1.1300	15.0000	1	GENERATED	16.95	534
+342	2026-07-01 07:58:59.522142	1	INR	6	0.9070	15.0000	1	GENERATED	13.61	540
+343	2026-07-01 07:59:02.441724	1	INR	7	1.0470	15.0000	3	GENERATED	15.71	535
+344	2026-07-01 07:59:02.496099	1	INR	8	1.0790	15.0000	3	GENERATED	16.19	542
+345	2026-07-01 07:59:05.536014	1	INR	9	0.8700	15.0000	3	GENERATED	13.05	537
+346	2026-07-01 07:59:05.586456	1	INR	10	1.2470	15.0000	3	GENERATED	18.71	544
+347	2026-07-01 07:59:08.52495	1	INR	11	0.9840	15.0000	3	GENERATED	14.76	539
+348	2026-07-01 07:59:08.579128	1	INR	12	1.0890	15.0000	3	GENERATED	16.34	546
+349	2026-07-01 07:59:11.443936	1	INR	13	0.8570	15.0000	1	GENERATED	12.86	541
+350	2026-07-01 07:59:11.499883	1	INR	14	0.8710	15.0000	1	GENERATED	13.07	548
+351	2026-07-01 07:59:14.468054	1	INR	15	0.9970	15.0000	3	GENERATED	14.96	543
+352	2026-07-01 07:59:14.514446	1	INR	16	1.1340	15.0000	3	GENERATED	17.01	549
+353	2026-07-01 07:59:17.546117	1	INR	17	0.9240	15.0000	1	GENERATED	13.86	545
+354	2026-07-01 07:59:17.614421	1	INR	18	1.0660	15.0000	1	GENERATED	15.99	550
+355	2026-07-01 07:59:20.432757	1	INR	19	1.0330	15.0000	3	GENERATED	15.50	547
+356	2026-07-01 07:59:20.482938	1	INR	20	1.0530	15.0000	3	GENERATED	15.80	551
+357	2026-07-01 08:07:32.074526	1	INR	1	1.0050	15.0000	3	GENERATED	15.08	552
+358	2026-07-01 08:07:32.131451	1	INR	2	0.9500	15.0000	3	GENERATED	14.25	556
+359	2026-07-01 08:07:34.739336	1	INR	3	1.3790	15.0000	1	GENERATED	20.69	553
+360	2026-07-01 08:07:34.782247	1	INR	4	1.2080	15.0000	1	GENERATED	18.12	558
+361	2026-07-01 08:07:37.725231	1	INR	5	0.9230	15.0000	3	GENERATED	13.85	554
+362	2026-07-01 08:07:37.761796	1	INR	6	0.9770	15.0000	3	GENERATED	14.66	560
+363	2026-07-01 08:07:40.770266	1	INR	7	1.2300	15.0000	3	GENERATED	18.45	555
+364	2026-07-01 08:07:40.809294	1	INR	8	0.8920	15.0000	3	GENERATED	13.38	562
+365	2026-07-01 08:07:43.705624	1	INR	9	1.0440	15.0000	3	GENERATED	15.66	557
+366	2026-07-01 08:07:43.740133	1	INR	10	0.8840	15.0000	3	GENERATED	13.26	564
+367	2026-07-01 08:07:46.725248	1	INR	11	1.0340	15.0000	1	GENERATED	15.51	559
+368	2026-07-01 08:07:46.759841	1	INR	12	0.7200	15.0000	1	GENERATED	10.80	566
+369	2026-07-01 08:07:49.719497	1	INR	13	0.8860	15.0000	1	GENERATED	13.29	561
+370	2026-07-01 08:07:49.75533	1	INR	14	1.1270	15.0000	1	GENERATED	16.91	568
+371	2026-07-01 08:07:52.769315	1	INR	15	0.8810	15.0000	1	GENERATED	13.22	563
+372	2026-07-01 08:07:52.806734	1	INR	16	1.2470	15.0000	1	GENERATED	18.71	569
+373	2026-07-01 08:07:55.764618	1	INR	17	0.8290	15.0000	3	GENERATED	12.44	565
+374	2026-07-01 08:07:55.805687	1	INR	18	1.1160	15.0000	3	GENERATED	16.74	570
+375	2026-07-01 08:07:58.772282	1	INR	19	1.2500	15.0000	1	GENERATED	18.75	567
+376	2026-07-01 08:07:58.825026	1	INR	20	0.8430	15.0000	1	GENERATED	12.65	571
+377	2026-07-01 08:28:47.474088	1	INR	1	0.9970	15.0000	3	GENERATED	14.96	572
+378	2026-07-01 08:28:47.595616	1	INR	2	1.3210	15.0000	3	GENERATED	19.82	576
+379	2026-07-01 08:28:49.777351	1	INR	3	1.1100	15.0000	1	GENERATED	16.65	573
+380	2026-07-01 08:28:49.835789	1	INR	4	1.1150	15.0000	1	GENERATED	16.73	578
+381	2026-07-01 08:28:52.729122	1	INR	5	1.1400	15.0000	3	GENERATED	17.10	574
+382	2026-07-01 08:28:52.773498	1	INR	6	1.0870	15.0000	3	GENERATED	16.31	580
+383	2026-07-01 08:28:55.762971	1	INR	7	1.2070	15.0000	3	GENERATED	18.11	575
+384	2026-07-01 08:28:55.810129	1	INR	8	0.8890	15.0000	3	GENERATED	13.34	582
+385	2026-07-01 08:28:58.735723	1	INR	9	0.9350	15.0000	3	GENERATED	14.03	577
+386	2026-07-01 08:28:58.775515	1	INR	10	0.8710	15.0000	3	GENERATED	13.07	584
+387	2026-07-01 08:29:01.840979	1	INR	11	0.9410	15.0000	1	GENERATED	14.12	579
+388	2026-07-01 08:29:01.876693	1	INR	12	1.0960	15.0000	1	GENERATED	16.44	586
+389	2026-07-01 08:29:04.800137	1	INR	13	1.1330	15.0000	1	GENERATED	17.00	581
+390	2026-07-01 08:29:04.846932	1	INR	14	0.7880	15.0000	1	GENERATED	11.82	588
+391	2026-07-01 08:29:07.717299	1	INR	15	0.9920	15.0000	1	GENERATED	14.88	583
+392	2026-07-01 08:29:07.75793	1	INR	16	1.0630	15.0000	1	GENERATED	15.95	589
+393	2026-07-01 08:29:10.693792	1	INR	17	0.9260	15.0000	3	GENERATED	13.89	585
+394	2026-07-01 08:29:10.741648	1	INR	18	0.8170	15.0000	3	GENERATED	12.26	590
+395	2026-07-01 08:29:13.729678	1	INR	19	1.1910	15.0000	1	GENERATED	17.87	587
+396	2026-07-01 08:29:13.769301	1	INR	20	0.9030	15.0000	1	GENERATED	13.55	591
+397	2026-07-01 08:49:18.655102	1	INR	1	1.1790	15.0000	3	GENERATED	17.69	592
+398	2026-07-01 08:49:18.698251	1	INR	2	0.9020	15.0000	3	GENERATED	13.53	596
+399	2026-07-01 08:49:21.030106	1	INR	3	0.8600	15.0000	1	GENERATED	12.90	593
+400	2026-07-01 08:49:21.068003	1	INR	4	1.0230	15.0000	1	GENERATED	15.35	598
+401	2026-07-01 08:49:24.037207	1	INR	5	1.3240	15.0000	1	GENERATED	19.86	594
+402	2026-07-01 08:49:24.075414	1	INR	6	1.3560	15.0000	1	GENERATED	20.34	600
+403	2026-07-01 08:49:27.009972	1	INR	7	1.0360	15.0000	1	GENERATED	15.54	595
+404	2026-07-01 08:49:27.050931	1	INR	8	1.2040	15.0000	1	GENERATED	18.06	602
+405	2026-07-01 08:49:30.078079	1	INR	9	1.1460	15.0000	3	GENERATED	17.19	597
+406	2026-07-01 08:49:30.114931	1	INR	10	0.9590	15.0000	3	GENERATED	14.39	604
+407	2026-07-01 08:49:32.990754	1	INR	11	1.1090	15.0000	3	GENERATED	16.64	599
+408	2026-07-01 08:49:33.028758	1	INR	12	0.9710	15.0000	3	GENERATED	14.57	606
+409	2026-07-01 08:49:35.997756	1	INR	13	0.9320	15.0000	3	GENERATED	13.98	601
+410	2026-07-01 08:49:36.027196	1	INR	14	1.0260	15.0000	3	GENERATED	15.39	608
+411	2026-07-01 08:49:39.030592	1	INR	15	0.8500	15.0000	1	GENERATED	12.75	603
+412	2026-07-01 08:49:39.065552	1	INR	16	1.0780	15.0000	1	GENERATED	16.17	609
+413	2026-07-01 08:49:42.025162	1	INR	17	1.0860	15.0000	3	GENERATED	16.29	605
+414	2026-07-01 08:49:42.059291	1	INR	18	1.1190	15.0000	3	GENERATED	16.79	610
+415	2026-07-01 08:49:45.069526	1	INR	19	0.8830	15.0000	1	GENERATED	13.25	607
+416	2026-07-01 08:49:45.113576	1	INR	20	0.9140	15.0000	1	GENERATED	13.71	611
+417	2026-07-01 09:10:04.620798	1	INR	1	1.1960	15.0000	3	GENERATED	17.94	612
+418	2026-07-01 09:10:04.988632	1	INR	2	0.8930	15.0000	3	GENERATED	13.40	617
+419	2026-07-01 09:10:05.05954	1	INR	3	0.9990	15.0000	1	GENERATED	14.99	613
+420	2026-07-01 09:10:05.117316	1	INR	4	1.0540	15.0000	1	GENERATED	15.81	618
+421	2026-07-01 09:10:07.635022	1	INR	5	1.1970	15.0000	3	GENERATED	17.96	614
+422	2026-07-01 09:10:07.745527	1	INR	6	1.0620	15.0000	3	GENERATED	15.93	620
+423	2026-07-01 09:10:10.671876	1	INR	7	1.1170	15.0000	1	GENERATED	16.76	615
+424	2026-07-01 09:10:10.728969	1	INR	8	0.8290	15.0000	1	GENERATED	12.44	622
+425	2026-07-01 09:10:13.678459	1	INR	9	1.1250	15.0000	3	GENERATED	16.88	616
+426	2026-07-01 09:10:13.75103	1	INR	10	0.9830	15.0000	3	GENERATED	14.75	624
+427	2026-07-01 09:10:16.689782	1	INR	11	0.7630	15.0000	1	GENERATED	11.45	619
+428	2026-07-01 09:10:16.751494	1	INR	12	1.1980	15.0000	1	GENERATED	17.97	626
+429	2026-07-01 09:10:19.641084	1	INR	13	0.9670	15.0000	1	GENERATED	14.51	621
+430	2026-07-01 09:10:19.709971	1	INR	14	1.1000	15.0000	1	GENERATED	16.50	628
+431	2026-07-01 09:10:22.847128	1	INR	15	1.0610	15.0000	1	GENERATED	15.92	623
+432	2026-07-01 09:10:22.906817	1	INR	16	1.0010	15.0000	1	GENERATED	15.02	629
+433	2026-07-01 09:10:25.674197	1	INR	17	1.0380	15.0000	3	GENERATED	15.57	625
+434	2026-07-01 09:10:25.729314	1	INR	18	1.0940	15.0000	3	GENERATED	16.41	630
+435	2026-07-01 09:10:28.840363	1	INR	19	1.0290	15.0000	3	GENERATED	15.44	627
+436	2026-07-01 09:10:28.970037	1	INR	20	1.4140	15.0000	3	GENERATED	21.21	631
+437	2026-07-01 09:19:34.579393	1	INR	1	0.8540	15.0000	3	GENERATED	12.81	632
+438	2026-07-01 09:19:34.63796	1	INR	2	0.9790	15.0000	3	GENERATED	14.69	636
+439	2026-07-01 09:19:36.956156	1	INR	3	1.0140	15.0000	1	GENERATED	15.21	633
+440	2026-07-01 09:19:37.000585	1	INR	4	1.0390	15.0000	1	GENERATED	15.59	638
+441	2026-07-01 09:19:39.974539	1	INR	5	0.9630	15.0000	3	GENERATED	14.45	634
+442	2026-07-01 09:19:40.026497	1	INR	6	0.9720	15.0000	3	GENERATED	14.58	640
+443	2026-07-01 09:19:42.995989	1	INR	7	1.3360	15.0000	1	GENERATED	20.04	635
+444	2026-07-01 09:19:43.054133	1	INR	8	0.9360	15.0000	1	GENERATED	14.04	642
+445	2026-07-01 09:19:45.953278	1	INR	9	1.0310	15.0000	3	GENERATED	15.47	637
+446	2026-07-01 09:19:45.992429	1	INR	10	1.2470	15.0000	3	GENERATED	18.71	644
+447	2026-07-01 09:19:48.948843	1	INR	11	1.0830	15.0000	3	GENERATED	16.25	639
+448	2026-07-01 09:19:48.998407	1	INR	12	1.0280	15.0000	3	GENERATED	15.42	646
+449	2026-07-01 09:19:51.920531	1	INR	13	1.1380	15.0000	3	GENERATED	17.07	641
+450	2026-07-01 09:19:51.962545	1	INR	14	0.9350	15.0000	3	GENERATED	14.03	648
+451	2026-07-01 09:19:54.958756	1	INR	15	1.1260	15.0000	1	GENERATED	16.89	643
+452	2026-07-01 09:19:55.001939	1	INR	16	0.9600	15.0000	1	GENERATED	14.40	649
+453	2026-07-01 09:19:57.900309	1	INR	17	1.1030	15.0000	1	GENERATED	16.55	645
+454	2026-07-01 09:19:57.941902	1	INR	18	0.8410	15.0000	1	GENERATED	12.62	650
+455	2026-07-01 09:20:00.979941	1	INR	19	1.2650	15.0000	1	GENERATED	18.98	647
+456	2026-07-01 09:20:01.025376	1	INR	20	1.0700	15.0000	1	GENERATED	16.05	651
+457	2026-07-01 09:29:03.238672	1	INR	1	0.9180	15.0000	3	GENERATED	13.77	652
+458	2026-07-01 09:29:03.297329	1	INR	2	1.0750	15.0000	3	GENERATED	16.13	656
+459	2026-07-01 09:29:05.819416	1	INR	3	1.0760	15.0000	1	GENERATED	16.14	653
+460	2026-07-01 09:29:05.86403	1	INR	4	1.0680	15.0000	1	GENERATED	16.02	658
+461	2026-07-01 09:29:08.870651	1	INR	5	1.0900	15.0000	3	GENERATED	16.35	654
+462	2026-07-01 09:29:08.910266	1	INR	6	0.8670	15.0000	3	GENERATED	13.01	660
+463	2026-07-01 09:29:11.861125	1	INR	7	1.2130	15.0000	1	GENERATED	18.20	655
+464	2026-07-01 09:29:11.922713	1	INR	8	0.9040	15.0000	1	GENERATED	13.56	662
+465	2026-07-01 09:29:14.825877	1	INR	9	1.1020	15.0000	3	GENERATED	16.53	657
+466	2026-07-01 09:29:14.862515	1	INR	10	0.9560	15.0000	3	GENERATED	14.34	664
+467	2026-07-01 09:29:17.785549	1	INR	11	0.8120	15.0000	3	GENERATED	12.18	659
+468	2026-07-01 09:29:17.830625	1	INR	12	1.1300	15.0000	3	GENERATED	16.95	666
+469	2026-07-01 09:29:20.849436	1	INR	13	0.9550	15.0000	3	GENERATED	14.33	661
+470	2026-07-01 09:29:20.883639	1	INR	14	0.6430	15.0000	3	GENERATED	9.65	668
+471	2026-07-01 09:29:23.827515	1	INR	15	1.2690	15.0000	1	GENERATED	19.04	663
+472	2026-07-01 09:29:23.867789	1	INR	16	1.1180	15.0000	1	GENERATED	16.77	669
+473	2026-07-01 09:29:26.80055	1	INR	17	0.8780	15.0000	1	GENERATED	13.17	665
+474	2026-07-01 09:29:26.837322	1	INR	18	0.8840	15.0000	1	GENERATED	13.26	670
+475	2026-07-01 09:29:29.902091	1	INR	19	1.0950	15.0000	1	GENERATED	16.43	667
+476	2026-07-01 09:29:29.946463	1	INR	20	0.9390	15.0000	1	GENERATED	14.09	671
+477	2026-07-01 09:37:29.52311	1	INR	1	1.0500	15.0000	1	GENERATED	15.75	672
+478	2026-07-01 09:37:29.55603	1	INR	2	0.8850	15.0000	1	GENERATED	13.28	676
+479	2026-07-01 09:37:32.144363	1	INR	3	1.1130	15.0000	1	GENERATED	16.70	673
+480	2026-07-01 09:37:32.187553	1	INR	4	0.8250	15.0000	1	GENERATED	12.38	678
+481	2026-07-01 09:37:35.200368	1	INR	5	1.0940	15.0000	1	GENERATED	16.41	674
+482	2026-07-01 09:37:35.245459	1	INR	6	0.9930	15.0000	1	GENERATED	14.90	680
+483	2026-07-01 09:37:38.135481	1	INR	7	1.0840	15.0000	3	GENERATED	16.26	675
+484	2026-07-01 09:37:38.167918	1	INR	8	0.8810	15.0000	3	GENERATED	13.22	682
+485	2026-07-01 09:37:41.1616	1	INR	9	1.0500	15.0000	3	GENERATED	15.75	677
+486	2026-07-01 09:37:41.202158	1	INR	10	1.0440	15.0000	3	GENERATED	15.66	684
+487	2026-07-01 09:37:44.195515	1	INR	11	0.8320	15.0000	3	GENERATED	12.48	679
+488	2026-07-01 09:37:44.238247	1	INR	12	0.8450	15.0000	3	GENERATED	12.68	686
+489	2026-07-01 09:37:47.138757	1	INR	13	1.2010	15.0000	1	GENERATED	18.02	681
+490	2026-07-01 09:37:47.16691	1	INR	14	1.0650	15.0000	1	GENERATED	15.98	688
+491	2026-07-01 09:37:50.253121	1	INR	15	0.9440	15.0000	3	GENERATED	14.16	683
+492	2026-07-01 09:37:50.301832	1	INR	16	0.9450	15.0000	3	GENERATED	14.18	689
+493	2026-07-01 09:37:53.168047	1	INR	17	0.8070	15.0000	1	GENERATED	12.11	685
+494	2026-07-01 09:37:53.196912	1	INR	18	0.8810	15.0000	1	GENERATED	13.22	690
+495	2026-07-01 09:37:56.167357	1	INR	19	1.1950	15.0000	3	GENERATED	17.93	687
+496	2026-07-01 09:37:56.199025	1	INR	20	1.1530	15.0000	3	GENERATED	17.30	691
+629	2026-07-03 09:55:05.773342	1	INR	1	1.1900	15.0000	1	GENERATED	17.85	824
+630	2026-07-03 09:55:05.871317	1	INR	2	0.7710	15.0000	1	GENERATED	11.57	828
+631	2026-07-03 09:55:07.367197	1	INR	3	1.0240	15.0000	3	GENERATED	15.36	825
+632	2026-07-03 09:55:07.416691	1	INR	4	1.0040	15.0000	3	GENERATED	15.06	830
+633	2026-07-03 09:55:10.352758	1	INR	5	1.2570	15.0000	1	GENERATED	18.86	826
+634	2026-07-03 09:55:10.401617	1	INR	6	0.9250	15.0000	1	GENERATED	13.88	832
+635	2026-07-03 09:55:13.369873	1	INR	7	1.0910	15.0000	1	GENERATED	16.37	827
+636	2026-07-03 09:55:13.420481	1	INR	8	1.1990	15.0000	1	GENERATED	17.99	834
+637	2026-07-03 09:55:16.329881	1	INR	9	1.1650	15.0000	1	GENERATED	17.48	829
+638	2026-07-03 09:55:16.376556	1	INR	10	0.9970	15.0000	1	GENERATED	14.96	836
+639	2026-07-03 09:55:19.361321	1	INR	11	1.0740	15.0000	3	GENERATED	16.11	831
+721	2026-07-03 11:58:30.432159	1	INR	13	1.0200	15.0000	3	GENERATED	15.30	913
+722	2026-07-03 11:58:30.480457	1	INR	14	0.8900	15.0000	3	GENERATED	13.35	920
+723	2026-07-03 11:58:33.432128	1	INR	15	1.1610	15.0000	3	GENERATED	17.42	915
+724	2026-07-03 11:58:33.476065	1	INR	16	0.8320	15.0000	3	GENERATED	12.48	921
+725	2026-07-03 11:58:36.429318	1	INR	17	1.1370	15.0000	3	GENERATED	17.06	917
+726	2026-07-03 11:58:36.472991	1	INR	18	1.0150	15.0000	3	GENERATED	15.23	922
+727	2026-07-03 11:58:39.517662	1	INR	19	1.0730	15.0000	1	GENERATED	16.10	919
+728	2026-07-03 11:58:39.640645	1	INR	20	0.7700	15.0000	1	GENERATED	11.55	923
+729	2026-07-06 08:23:49.337642	1	INR	3	1.1230	15.0000	1	GENERATED	16.85	924
+730	2026-07-06 08:23:49.689528	1	INR	1	1.0440	15.0000	1	GENERATED	15.66	925
+731	2026-07-06 08:23:49.791469	1	INR	4	1.0880	15.0000	1	GENERATED	16.32	930
+732	2026-07-06 08:23:49.887847	1	INR	2	0.9910	15.0000	1	GENERATED	14.87	931
+733	2026-07-06 08:23:50.402745	1	INR	5	1.0030	15.0000	1	GENERATED	15.05	926
+734	2026-07-06 08:23:50.531706	1	INR	6	0.8580	15.0000	1	GENERATED	12.87	932
+735	2026-07-06 08:23:53.362189	1	INR	7	0.9830	15.0000	3	GENERATED	14.75	927
+736	2026-07-06 08:23:53.483969	1	INR	8	0.9710	15.0000	3	GENERATED	14.57	934
+737	2026-07-06 08:23:56.27885	1	INR	9	1.1060	15.0000	3	GENERATED	16.59	928
+738	2026-07-06 08:23:56.391357	1	INR	10	1.0340	15.0000	3	GENERATED	15.51	936
+739	2026-07-06 08:23:59.176281	1	INR	11	0.9280	15.0000	3	GENERATED	13.92	929
+740	2026-07-06 08:23:59.236461	1	INR	12	0.9260	15.0000	3	GENERATED	13.89	938
+741	2026-07-06 08:24:02.028545	1	INR	13	1.4090	15.0000	1	GENERATED	21.14	933
+742	2026-07-06 08:24:02.083015	1	INR	14	1.0830	15.0000	1	GENERATED	16.25	940
+743	2026-07-06 08:24:05.10546	1	INR	15	0.9000	15.0000	3	GENERATED	13.50	935
+744	2026-07-06 08:24:05.163755	1	INR	16	1.1640	15.0000	3	GENERATED	17.46	941
+745	2026-07-06 08:24:08.081034	1	INR	17	0.9980	15.0000	1	GENERATED	14.97	937
+746	2026-07-06 08:24:08.139625	1	INR	18	1.0520	15.0000	1	GENERATED	15.78	942
+747	2026-07-06 08:24:11.018127	1	INR	19	1.0510	15.0000	3	GENERATED	15.77	939
+748	2026-07-06 08:24:11.07946	1	INR	20	0.9380	15.0000	3	GENERATED	14.07	943
+749	2026-07-06 08:56:40.182361	1	INR	1	1.4320	15.0000	1	GENERATED	21.48	944
+750	2026-07-06 08:56:40.280934	1	INR	2	1.0060	15.0000	1	GENERATED	15.09	949
+751	2026-07-06 08:56:40.508626	1	INR	3	1.0660	15.0000	1	GENERATED	15.99	945
+752	2026-07-06 08:56:40.590369	1	INR	4	0.9910	15.0000	1	GENERATED	14.87	950
+753	2026-07-06 08:56:43.263954	1	INR	5	0.9360	15.0000	1	GENERATED	14.04	946
+754	2026-07-06 08:56:43.443756	1	INR	6	0.8690	15.0000	1	GENERATED	13.04	952
+755	2026-07-06 08:56:46.298839	1	INR	7	0.8340	15.0000	3	GENERATED	12.51	947
+756	2026-07-06 08:56:46.538529	1	INR	8	1.0160	15.0000	3	GENERATED	15.24	954
+757	2026-07-06 08:56:49.434763	1	INR	9	0.9620	15.0000	3	GENERATED	14.43	948
+758	2026-07-06 08:56:49.575336	1	INR	10	0.9790	15.0000	3	GENERATED	14.69	956
+759	2026-07-06 08:56:52.089202	1	INR	11	1.1920	15.0000	3	GENERATED	17.88	951
+760	2026-07-06 08:56:52.202071	1	INR	12	0.9680	15.0000	3	GENERATED	14.52	958
+761	2026-07-06 08:56:55.265571	1	INR	13	1.0890	15.0000	1	GENERATED	16.34	953
+762	2026-07-06 08:56:55.468152	1	INR	14	1.0310	15.0000	1	GENERATED	15.47	960
+763	2026-07-06 08:56:58.518294	1	INR	15	1.0580	15.0000	3	GENERATED	15.87	955
+764	2026-07-06 08:56:58.604878	1	INR	16	0.9500	15.0000	3	GENERATED	14.25	961
+765	2026-07-06 08:57:01.375404	1	INR	17	1.1330	15.0000	1	GENERATED	17.00	957
+766	2026-07-06 08:57:01.449814	1	INR	18	0.9380	15.0000	1	GENERATED	14.07	962
+767	2026-07-06 08:57:04.95588	1	INR	19	1.2420	15.0000	3	GENERATED	18.63	959
+768	2026-07-06 08:57:05.026576	1	INR	20	0.9180	15.0000	3	GENERATED	13.77	963
+769	2026-07-07 05:50:07.389477	1	INR	1	1.1450	15.0000	1	GENERATED	17.18	964
+770	2026-07-07 05:50:07.451815	1	INR	2	1.0040	15.0000	1	GENERATED	15.06	969
+771	2026-07-07 05:50:07.772764	1	INR	3	1.2080	15.0000	3	GENERATED	18.12	965
+772	2026-07-07 05:50:07.814205	1	INR	4	0.9350	15.0000	3	GENERATED	14.03	970
+773	2026-07-07 05:50:10.837001	1	INR	5	0.8980	15.0000	1	GENERATED	13.47	966
+774	2026-07-07 05:50:10.882005	1	INR	6	1.0980	15.0000	1	GENERATED	16.47	972
+775	2026-07-07 05:50:13.925977	1	INR	7	0.8440	15.0000	3	GENERATED	12.66	967
+776	2026-07-07 05:50:13.963827	1	INR	8	0.9080	15.0000	3	GENERATED	13.62	974
+777	2026-07-07 05:50:16.76061	1	INR	9	1.1010	15.0000	1	GENERATED	16.52	968
+778	2026-07-07 05:50:16.800082	1	INR	10	1.2550	15.0000	1	GENERATED	18.83	976
+779	2026-07-07 05:50:19.847007	1	INR	11	1.1310	15.0000	3	GENERATED	16.97	971
+780	2026-07-07 05:50:19.895733	1	INR	12	1.0780	15.0000	3	GENERATED	16.17	978
+781	2026-07-07 05:50:22.838288	1	INR	13	1.1020	15.0000	3	GENERATED	16.53	973
+782	2026-07-07 05:50:22.88405	1	INR	14	0.9940	15.0000	3	GENERATED	14.91	980
+783	2026-07-07 05:50:25.730382	1	INR	15	1.0920	15.0000	3	GENERATED	16.38	975
+784	2026-07-07 05:50:25.774118	1	INR	16	0.9770	15.0000	3	GENERATED	14.66	981
+785	2026-07-07 05:50:28.75922	1	INR	17	1.0270	15.0000	1	GENERATED	15.41	977
+786	2026-07-07 05:50:28.800174	1	INR	18	1.0490	15.0000	1	GENERATED	15.74	982
+787	2026-07-07 05:50:31.744331	1	INR	19	1.0580	15.0000	1	GENERATED	15.87	979
+788	2026-07-07 05:50:31.782171	1	INR	20	1.0390	15.0000	1	GENERATED	15.59	983
+789	2026-07-07 08:11:16.567766	1	INR	1	0.9210	15.0000	1	GENERATED	13.82	984
+790	2026-07-07 08:11:16.959111	1	INR	2	0.7950	15.0000	1	GENERATED	11.93	989
+791	2026-07-07 08:11:17.431665	1	INR	3	0.9350	15.0000	3	GENERATED	14.03	985
+792	2026-07-07 08:11:17.544798	1	INR	4	1.0380	15.0000	3	GENERATED	15.57	990
+793	2026-07-07 08:11:20.417404	1	INR	5	1.0790	15.0000	1	GENERATED	16.19	986
+794	2026-07-07 08:11:20.535276	1	INR	6	1.3420	15.0000	1	GENERATED	20.13	992
+795	2026-07-07 08:11:23.381501	1	INR	7	0.9030	15.0000	3	GENERATED	13.55	987
+796	2026-07-07 08:11:23.487599	1	INR	8	0.8620	15.0000	3	GENERATED	12.93	994
+797	2026-07-07 08:11:26.372171	1	INR	9	1.1030	15.0000	1	GENERATED	16.55	988
+798	2026-07-07 08:11:26.485478	1	INR	10	0.9790	15.0000	1	GENERATED	14.69	996
+799	2026-07-07 08:11:29.337093	1	INR	11	1.1160	15.0000	3	GENERATED	16.74	991
+800	2026-07-07 08:11:29.444347	1	INR	12	0.8980	15.0000	3	GENERATED	13.47	998
+801	2026-07-07 08:11:32.347053	1	INR	13	0.9950	15.0000	3	GENERATED	14.93	993
+802	2026-07-07 08:11:32.469875	1	INR	14	0.9630	15.0000	3	GENERATED	14.45	1000
+803	2026-07-07 08:11:35.274163	1	INR	15	0.9010	15.0000	3	GENERATED	13.52	995
+804	2026-07-07 08:11:35.379829	1	INR	16	1.0530	15.0000	3	GENERATED	15.80	1001
+805	2026-07-07 08:11:38.318881	1	INR	17	1.1260	15.0000	1	GENERATED	16.89	997
+806	2026-07-07 08:11:38.431562	1	INR	18	0.8230	15.0000	1	GENERATED	12.35	1002
+807	2026-07-07 08:11:41.328215	1	INR	19	1.2780	15.0000	1	GENERATED	19.17	999
+808	2026-07-07 08:11:41.435461	1	INR	20	0.7110	15.0000	1	GENERATED	10.67	1003
+809	2026-07-07 08:29:22.226205	1	INR	1	1.3550	15.0000	3	GENERATED	20.33	1004
+810	2026-07-07 08:29:22.379268	1	INR	2	1.1080	15.0000	3	GENERATED	16.62	1009
+811	2026-07-07 08:29:23.196212	1	INR	3	1.2520	15.0000	3	GENERATED	18.78	1005
+812	2026-07-07 08:29:23.257655	1	INR	4	0.7080	15.0000	3	GENERATED	10.62	1010
+813	2026-07-07 08:29:26.209564	1	INR	5	1.0840	15.0000	1	GENERATED	16.26	1006
+814	2026-07-07 08:29:26.26037	1	INR	6	1.3190	15.0000	1	GENERATED	19.79	1012
+815	2026-07-07 08:29:29.165374	1	INR	7	1.1930	15.0000	1	GENERATED	17.90	1007
+816	2026-07-07 08:29:29.219212	1	INR	8	0.9110	15.0000	1	GENERATED	13.67	1014
+817	2026-07-07 08:29:32.208699	1	INR	9	1.0130	15.0000	1	GENERATED	15.20	1008
+818	2026-07-07 08:29:32.264176	1	INR	10	0.8780	15.0000	1	GENERATED	13.17	1016
+819	2026-07-07 08:29:35.252729	1	INR	11	0.9600	15.0000	3	GENERATED	14.40	1011
+820	2026-07-07 08:29:35.309159	1	INR	12	1.2530	15.0000	3	GENERATED	18.80	1018
+821	2026-07-07 08:29:38.181985	1	INR	13	1.2010	15.0000	1	GENERATED	18.02	1013
+822	2026-07-07 08:29:38.229988	1	INR	14	0.8640	15.0000	1	GENERATED	12.96	1020
+823	2026-07-07 08:29:41.257054	1	INR	15	1.1410	15.0000	3	GENERATED	17.12	1015
+824	2026-07-07 08:29:41.30864	1	INR	16	1.1500	15.0000	3	GENERATED	17.25	1021
+825	2026-07-07 08:29:44.201325	1	INR	17	1.0760	15.0000	1	GENERATED	16.14	1017
+826	2026-07-07 08:29:44.251435	1	INR	18	0.9570	15.0000	1	GENERATED	14.36	1022
+827	2026-07-07 08:29:47.262169	1	INR	19	1.2860	15.0000	3	GENERATED	19.29	1019
+828	2026-07-07 08:29:47.318936	1	INR	20	0.8880	15.0000	3	GENERATED	13.32	1023
+829	2026-07-07 08:35:17.061441	1	INR	1	1.1360	15.0000	1	GENERATED	17.04	1024
+830	2026-07-07 08:35:17.116301	1	INR	2	0.8150	15.0000	1	GENERATED	12.23	1028
+831	2026-07-07 08:35:19.69826	1	INR	3	1.2530	15.0000	3	GENERATED	18.80	1025
+832	2026-07-07 08:35:19.743538	1	INR	4	1.2620	15.0000	3	GENERATED	18.93	1030
+833	2026-07-07 08:35:22.717828	1	INR	5	1.0090	15.0000	1	GENERATED	15.14	1026
+834	2026-07-07 08:35:22.759286	1	INR	6	0.8810	15.0000	1	GENERATED	13.22	1032
+835	2026-07-07 08:35:25.695759	1	INR	7	0.9030	15.0000	3	GENERATED	13.55	1027
+836	2026-07-07 08:35:25.748177	1	INR	8	1.2040	15.0000	3	GENERATED	18.06	1034
+837	2026-07-07 08:35:28.711962	1	INR	9	1.0760	15.0000	1	GENERATED	16.14	1029
+838	2026-07-07 08:35:28.761703	1	INR	10	1.2070	15.0000	1	GENERATED	18.11	1036
+839	2026-07-07 08:35:31.716896	1	INR	11	1.1690	15.0000	1	GENERATED	17.54	1031
+840	2026-07-07 08:35:31.767814	1	INR	12	0.7860	15.0000	1	GENERATED	11.79	1038
+841	2026-07-07 08:35:34.75438	1	INR	13	1.1540	15.0000	1	GENERATED	17.31	1033
+842	2026-07-07 08:35:34.811383	1	INR	14	1.0000	15.0000	1	GENERATED	15.00	1040
+843	2026-07-07 08:35:37.749154	1	INR	15	0.8440	15.0000	3	GENERATED	12.66	1035
+844	2026-07-07 08:35:37.804281	1	INR	16	0.9670	15.0000	3	GENERATED	14.51	1041
+845	2026-07-07 08:35:40.697427	1	INR	17	1.0150	15.0000	3	GENERATED	15.23	1037
+846	2026-07-07 08:35:40.748356	1	INR	18	1.0250	15.0000	3	GENERATED	15.38	1042
+847	2026-07-07 08:35:43.759415	1	INR	19	1.0950	15.0000	3	GENERATED	16.43	1039
+848	2026-07-07 08:35:43.811117	1	INR	20	1.1610	15.0000	3	GENERATED	17.42	1043
+849	2026-07-07 08:42:56.526258	1	INR	1	1.1360	15.0000	3	GENERATED	17.04	1044
+850	2026-07-07 08:42:56.585645	1	INR	2	0.8790	15.0000	3	GENERATED	13.19	1048
+851	2026-07-07 08:42:59.18958	1	INR	3	1.0270	15.0000	1	GENERATED	15.41	1045
+852	2026-07-07 08:42:59.226189	1	INR	4	1.0960	15.0000	1	GENERATED	16.44	1050
+853	2026-07-07 08:43:02.16966	1	INR	5	1.0840	15.0000	3	GENERATED	16.26	1046
+854	2026-07-07 08:43:02.207481	1	INR	6	0.8890	15.0000	3	GENERATED	13.34	1052
+855	2026-07-07 08:43:05.323502	1	INR	7	1.0020	15.0000	1	GENERATED	15.03	1047
+856	2026-07-07 08:43:05.367119	1	INR	8	1.1560	15.0000	1	GENERATED	17.34	1054
+857	2026-07-07 08:43:08.180504	1	INR	9	1.0180	15.0000	3	GENERATED	15.27	1049
+858	2026-07-07 08:43:08.221523	1	INR	10	1.2490	15.0000	3	GENERATED	18.74	1056
+859	2026-07-07 08:43:11.189108	1	INR	11	1.0900	15.0000	3	GENERATED	16.35	1051
+860	2026-07-07 08:43:11.226626	1	INR	12	1.2330	15.0000	3	GENERATED	18.50	1058
+861	2026-07-07 08:43:14.262945	1	INR	13	1.0260	15.0000	3	GENERATED	15.39	1053
+862	2026-07-07 08:43:14.31816	1	INR	14	1.1830	15.0000	3	GENERATED	17.75	1060
+863	2026-07-07 08:43:17.16068	1	INR	15	1.1840	15.0000	1	GENERATED	17.76	1055
+864	2026-07-07 08:43:17.198482	1	INR	16	1.1390	15.0000	1	GENERATED	17.09	1061
+865	2026-07-07 08:43:20.244234	1	INR	17	1.1110	15.0000	1	GENERATED	16.67	1057
+866	2026-07-07 08:43:20.28608	1	INR	18	0.7550	15.0000	1	GENERATED	11.33	1062
+867	2026-07-07 08:43:23.244388	1	INR	19	0.9660	15.0000	1	GENERATED	14.49	1059
+868	2026-07-07 08:43:23.279643	1	INR	20	0.9690	15.0000	1	GENERATED	14.54	1063
+869	2026-07-07 09:03:44.693425	1	INR	1	0.8670	15.0000	3	GENERATED	13.01	1066
+870	2026-07-07 09:03:44.783425	1	INR	2	0.9850	15.0000	3	GENERATED	14.78	1070
+871	2026-07-07 09:03:47.210346	1	INR	3	0.9080	15.0000	1	GENERATED	13.62	1067
+872	2026-07-07 09:03:47.249646	1	INR	4	1.3140	15.0000	1	GENERATED	19.71	1072
+873	2026-07-07 09:03:50.435775	1	INR	5	0.8240	15.0000	1	GENERATED	12.36	1068
+874	2026-07-07 09:03:50.478173	1	INR	6	0.8240	15.0000	1	GENERATED	12.36	1074
+875	2026-07-07 09:03:53.333664	1	INR	7	0.9130	15.0000	1	GENERATED	13.70	1069
+876	2026-07-07 09:03:53.375539	1	INR	8	0.9710	15.0000	1	GENERATED	14.57	1076
+877	2026-07-07 09:03:56.219373	1	INR	9	1.0510	15.0000	3	GENERATED	15.77	1071
+878	2026-07-07 09:03:56.267732	1	INR	10	0.8300	15.0000	3	GENERATED	12.45	1078
+879	2026-07-07 09:03:59.184814	1	INR	11	1.0470	15.0000	1	GENERATED	15.71	1073
+880	2026-07-07 09:03:59.223175	1	INR	12	0.9380	15.0000	1	GENERATED	14.07	1080
+881	2026-07-07 09:04:02.29775	1	INR	13	1.1260	15.0000	3	GENERATED	16.89	1075
+882	2026-07-07 09:04:02.334067	1	INR	14	1.2280	15.0000	3	GENERATED	18.42	1082
+883	2026-07-07 09:04:05.295568	1	INR	15	1.1700	15.0000	1	GENERATED	17.55	1077
+884	2026-07-07 09:04:05.33621	1	INR	16	0.9190	15.0000	1	GENERATED	13.79	1083
+885	2026-07-07 09:04:08.228129	1	INR	17	0.9880	15.0000	3	GENERATED	14.82	1079
+886	2026-07-07 09:04:08.261372	1	INR	18	1.1940	15.0000	3	GENERATED	17.91	1084
+887	2026-07-07 09:04:11.238785	1	INR	19	0.9600	15.0000	3	GENERATED	14.40	1081
+888	2026-07-07 09:04:11.275168	1	INR	20	1.0340	15.0000	3	GENERATED	15.51	1085
+889	2026-07-07 09:16:21.076042	1	INR	1	0.9480	15.0000	1	GENERATED	14.22	1086
+890	2026-07-07 09:16:21.179772	1	INR	2	0.9000	15.0000	1	GENERATED	13.50	1090
+891	2026-07-07 09:16:23.773881	1	INR	3	0.9480	15.0000	1	GENERATED	14.22	1087
+892	2026-07-07 09:16:23.82004	1	INR	4	0.9450	15.0000	1	GENERATED	14.18	1092
+893	2026-07-07 09:16:27.163248	1	INR	5	1.0750	15.0000	1	GENERATED	16.13	1088
+894	2026-07-07 09:16:27.208948	1	INR	6	1.0670	15.0000	1	GENERATED	16.01	1094
+895	2026-07-07 09:16:29.740048	1	INR	7	1.3140	15.0000	3	GENERATED	19.71	1089
+896	2026-07-07 09:16:29.791418	1	INR	8	0.9650	15.0000	3	GENERATED	14.48	1096
+897	2026-07-07 09:16:32.668121	1	INR	9	1.1660	15.0000	3	GENERATED	17.49	1091
+898	2026-07-07 09:16:32.717476	1	INR	10	0.8300	15.0000	3	GENERATED	12.45	1098
+899	2026-07-07 09:16:35.855853	1	INR	11	1.1370	15.0000	3	GENERATED	17.06	1093
+900	2026-07-07 09:16:35.909433	1	INR	12	1.0210	15.0000	3	GENERATED	15.32	1100
+901	2026-07-07 09:16:38.683632	1	INR	13	1.3350	15.0000	1	GENERATED	20.03	1095
+902	2026-07-07 09:16:38.730651	1	INR	14	1.2150	15.0000	1	GENERATED	18.23	1102
+903	2026-07-07 09:16:41.648559	1	INR	15	0.8750	15.0000	3	GENERATED	13.13	1097
+904	2026-07-07 09:16:41.695447	1	INR	16	1.1090	15.0000	3	GENERATED	16.64	1103
+905	2026-07-07 09:16:44.649978	1	INR	17	0.7120	15.0000	1	GENERATED	10.68	1099
+906	2026-07-07 09:16:44.697294	1	INR	18	1.1990	15.0000	1	GENERATED	17.99	1104
+907	2026-07-07 09:16:47.691617	1	INR	19	1.1690	15.0000	3	GENERATED	17.54	1101
+908	2026-07-07 09:16:47.737582	1	INR	20	1.2440	15.0000	3	GENERATED	18.66	1105
+909	2026-07-07 09:22:56.903796	1	INR	1	0.8820	15.0000	1	GENERATED	13.23	1106
+910	2026-07-07 09:22:56.950705	1	INR	2	1.0050	15.0000	1	GENERATED	15.08	1110
+911	2026-07-07 09:22:59.532613	1	INR	3	1.1850	15.0000	1	GENERATED	17.78	1107
+912	2026-07-07 09:22:59.599993	1	INR	4	1.1700	15.0000	1	GENERATED	17.55	1112
+913	2026-07-07 09:23:02.476791	1	INR	5	0.8820	15.0000	1	GENERATED	13.23	1108
+914	2026-07-07 09:23:02.517903	1	INR	6	1.0090	15.0000	1	GENERATED	15.14	1114
+915	2026-07-07 09:23:05.537836	1	INR	7	1.2410	15.0000	3	GENERATED	18.62	1109
+916	2026-07-07 09:23:05.596146	1	INR	8	1.0280	15.0000	3	GENERATED	15.42	1116
+917	2026-07-07 09:23:08.555388	1	INR	9	1.1210	15.0000	3	GENERATED	16.82	1111
+918	2026-07-07 09:23:08.61803	1	INR	10	0.9590	15.0000	3	GENERATED	14.39	1118
+919	2026-07-07 09:23:11.560604	1	INR	11	1.1100	15.0000	3	GENERATED	16.65	1113
+920	2026-07-07 09:23:11.614809	1	INR	12	1.0870	15.0000	3	GENERATED	16.31	1120
+921	2026-07-07 09:23:14.500059	1	INR	13	1.2320	15.0000	1	GENERATED	18.48	1115
+922	2026-07-07 09:23:14.55625	1	INR	14	0.8730	15.0000	1	GENERATED	13.10	1122
+923	2026-07-07 09:23:17.657845	1	INR	15	1.0300	15.0000	3	GENERATED	15.45	1117
+924	2026-07-07 09:23:17.718943	1	INR	16	1.2640	15.0000	3	GENERATED	18.96	1123
+925	2026-07-07 09:23:20.536688	1	INR	17	1.2030	15.0000	1	GENERATED	18.05	1119
+926	2026-07-07 09:23:20.607383	1	INR	18	0.9000	15.0000	1	GENERATED	13.50	1124
+927	2026-07-07 09:23:23.483796	1	INR	19	1.0420	15.0000	3	GENERATED	15.63	1121
+928	2026-07-07 09:23:23.544177	1	INR	20	0.9390	15.0000	3	GENERATED	14.09	1125
+929	2026-07-07 10:56:29.42998	1	INR	1	1.1970	15.0000	1	GENERATED	17.96	1126
+930	2026-07-07 10:56:29.509713	1	INR	2	1.0490	15.0000	1	GENERATED	15.74	1130
+931	2026-07-07 10:56:30.479116	1	INR	3	1.3380	15.0000	3	GENERATED	20.07	1127
+932	2026-07-07 10:56:30.542968	1	INR	4	0.9980	15.0000	3	GENERATED	14.97	1132
+933	2026-07-07 10:56:33.477279	1	INR	5	1.0660	15.0000	1	GENERATED	15.99	1128
+934	2026-07-07 10:56:33.538947	1	INR	6	0.8950	15.0000	1	GENERATED	13.43	1134
+935	2026-07-07 10:56:36.387559	1	INR	7	1.0710	15.0000	3	GENERATED	16.07	1129
+936	2026-07-07 10:56:36.469785	1	INR	8	0.8310	15.0000	3	GENERATED	12.47	1136
+937	2026-07-07 10:56:39.398653	1	INR	9	1.0410	15.0000	1	GENERATED	15.62	1131
+938	2026-07-07 10:56:39.467895	1	INR	10	1.1240	15.0000	1	GENERATED	16.86	1138
+939	2026-07-07 10:56:42.28806	1	INR	11	1.0550	15.0000	3	GENERATED	15.83	1133
+940	2026-07-07 10:56:42.36336	1	INR	12	0.9420	15.0000	3	GENERATED	14.13	1140
+941	2026-07-07 10:56:45.259109	1	INR	13	0.9240	15.0000	3	GENERATED	13.86	1135
+942	2026-07-07 10:56:45.305996	1	INR	14	0.9550	15.0000	3	GENERATED	14.33	1142
+943	2026-07-07 10:56:48.398135	1	INR	15	1.3790	15.0000	3	GENERATED	20.69	1137
+944	2026-07-07 10:56:48.455425	1	INR	16	0.9650	15.0000	3	GENERATED	14.48	1143
+945	2026-07-07 10:56:51.524475	1	INR	17	1.0330	15.0000	1	GENERATED	15.50	1139
+946	2026-07-07 10:56:51.586504	1	INR	18	1.2170	15.0000	1	GENERATED	18.26	1144
+947	2026-07-07 10:56:54.456993	1	INR	19	1.0660	15.0000	1	GENERATED	15.99	1141
+948	2026-07-07 10:56:54.525415	1	INR	20	0.9670	15.0000	1	GENERATED	14.51	1145
+\.
+
+
+--
+-- Data for Name: charger; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.charger (charger_id, capacity_kw, company_id, site_id, state) FROM stdin;
+CHARGER_008	60	2	2	OFFLINE
+CHARGER_009	150	2	2	OFFLINE
+CH-SITE-A-001	50	2	2	OFFLINE
+CH-SITE-B-001	50	1	1	OFFLINE
+adasd	60	1	1	OFFLINE
+CHARGER_003	60	1	3	OFFLINE
+CHARGER_004	60	1	1	OFFLINE
+CHARGER_005	60	1	3	OFFLINE
+CHARGER_006	60	1	1	OFFLINE
+CHARGER_007	60	1	3	OFFLINE
+CP_001	60	1	3	OFFLINE
+C0012	60	1	3	OFFLINE
+CHARGER_01	60	1	1	OFFLINE
+CP_TEST_LOCATION	60	1	1	OFFLINE
+\.
+
+
+--
+-- Data for Name: charging_transaction; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.charging_transaction (id, charger_id, company_id, connector_id, customer_id, customer_name, end_time, energy_consumed_kwh, meter_start, meter_stop, site_id, start_time, state, stop_reason, total_amount, transaction_id) FROM stdin;
+1	CHARGER_01	1	1	1	\N	2026-06-26 13:32:07.643185	0.1	1000	1100	1	2026-06-26 13:32:06.725398	COMPLETED	Local	0.00	1
+2	CHARGER_01	1	2	1	\N	2026-06-26 13:32:08.216901	0.1	2000	2100	1	2026-06-26 13:32:07.513657	COMPLETED	Local	0.00	2
+3	CHARGER_01	1	1	1	\N	2026-06-26 13:32:08.427322	0.1	3000	3100	1	2026-06-26 13:32:08.33476	COMPLETED	Local	0.00	3
+4	CHARGER_01	1	1	1	\N	2026-06-26 13:32:08.658232	0.1	4000	4100	1	2026-06-26 13:32:08.559359	COMPLETED	Local	0.00	4
+5	CHARGER_01	1	1	1	\N	2026-06-26 13:32:08.855965	0.1	5000	5100	1	2026-06-26 13:32:08.774081	COMPLETED	Local	0.00	5
+6	CHARGER_01	1	1	1	\N	2026-06-26 13:32:09.092372	0.2	6000	6200	1	2026-06-26 13:32:08.984646	COMPLETED	Local	0.00	6
+7	CHARGER_01	1	1	1	\N	2026-06-26 13:32:09.32435	0.1	7000	7100	1	2026-06-26 13:32:09.220923	COMPLETED	Local	0.00	7
+8	CHARGER_01	1	1	1	\N	2026-06-26 13:32:09.517908	0.1	8000	8100	1	2026-06-26 13:32:09.417957	COMPLETED	Local	0.00	8
+9	CHARGER_01	1	1	1	\N	2026-06-26 13:32:09.782606	0.1	9000	9100	1	2026-06-26 13:32:09.625477	COMPLETED	Local	0.00	9
+10	CHARGER_01	1	1	1	\N	2026-06-26 13:32:10.993661	0.1	10000	10100	1	2026-06-26 13:32:10.930053	COMPLETED	Local	0.00	10
+11	CHARGER_01	1	1	1	\N	2026-06-26 13:32:11.162458	0.2	11000	11200	1	2026-06-26 13:32:11.055333	COMPLETED	Local	0.00	11
+12	CHARGER_01	1	1	1	\N	2026-06-26 13:32:11.283006	0.1	12000	12100	1	2026-06-26 13:32:11.249002	COMPLETED	Local	0.00	12
+13	CHARGER_01	1	1	1	\N	2026-06-26 13:40:14.00468	\N	13000	\N	1	2026-06-26 13:32:11.369223	COMPLETED	PowerUp	\N	13
+14	CHARGER_01	1	1	1	\N	2026-06-26 13:40:14.679607	0.1	1000	1100	1	2026-06-26 13:40:14.392929	COMPLETED	Local	0.00	14
+15	CHARGER_01	1	2	1	\N	2026-06-26 13:40:14.736678	0.1	2000	2100	1	2026-06-26 13:40:14.606762	COMPLETED	Local	0.00	15
+16	CHARGER_01	1	1	1	\N	2026-06-26 13:40:14.879232	0.1	3000	3100	1	2026-06-26 13:40:14.823961	COMPLETED	Local	0.00	16
+17	CHARGER_01	1	1	1	\N	2026-06-26 13:40:15.047122	0.1	4000	4100	1	2026-06-26 13:40:14.96855	COMPLETED	Local	0.00	17
+18	CHARGER_01	1	1	1	\N	2026-06-26 13:40:15.183346	0.1	5000	5100	1	2026-06-26 13:40:15.140525	COMPLETED	Local	0.00	18
+19	CHARGER_01	1	1	1	\N	2026-06-26 13:40:15.319257	0.2	6000	6200	1	2026-06-26 13:40:15.247721	COMPLETED	Local	0.00	19
+20	CHARGER_01	1	1	1	\N	2026-06-26 13:40:15.443053	0.1	7000	7100	1	2026-06-26 13:40:15.398413	COMPLETED	Local	0.00	20
+21	CHARGER_01	1	1	1	\N	2026-06-26 13:40:15.608573	0.1	8000	8100	1	2026-06-26 13:40:15.521098	COMPLETED	Local	0.00	21
+22	CHARGER_01	1	1	1	\N	2026-06-26 13:40:15.80046	0.1	9000	9100	1	2026-06-26 13:40:15.702321	COMPLETED	Local	0.00	22
+23	CHARGER_01	1	1	1	\N	2026-06-26 13:40:17.004114	0.1	10000	10100	1	2026-06-26 13:40:16.933396	COMPLETED	Local	0.00	23
+24	CHARGER_01	1	1	1	\N	2026-06-26 13:40:17.212169	0.2	11000	11200	1	2026-06-26 13:40:17.067795	COMPLETED	Local	0.00	24
+25	CHARGER_01	1	1	1	\N	2026-06-26 13:40:17.33943	0.1	12000	12100	1	2026-06-26 13:40:17.29425	COMPLETED	Local	0.00	25
+26	CHARGER_01	1	1	1	\N	2026-06-26 13:40:17.517374	\N	13000	\N	1	2026-06-26 13:40:17.426037	COMPLETED	PowerUp	\N	26
+27	CHARGER_01	1	1	1	\N	2026-06-26 13:44:19.64722	\N	14000	\N	1	2026-06-26 13:40:17.583546	COMPLETED	PowerUp	\N	27
+28	CHARGER_01	1	1	1	\N	2026-06-26 13:44:19.895215	0.1	1000	1100	1	2026-06-26 13:44:19.771592	COMPLETED	Local	0.00	28
+29	CHARGER_01	1	2	1	\N	2026-06-26 13:44:19.933177	0.1	2000	2100	1	2026-06-26 13:44:19.83366	COMPLETED	Local	0.00	29
+30	CHARGER_01	1	1	1	\N	2026-06-26 13:44:20.049383	0.1	3000	3100	1	2026-06-26 13:44:19.991828	COMPLETED	Local	0.00	30
+31	CHARGER_01	1	1	1	\N	2026-06-26 13:44:20.202448	0.1	4000	4100	1	2026-06-26 13:44:20.134195	COMPLETED	Local	0.00	31
+32	CHARGER_01	1	1	1	\N	2026-06-26 13:44:20.311452	0.1	5000	5100	1	2026-06-26 13:44:20.2734	COMPLETED	Local	0.00	32
+33	CHARGER_01	1	1	1	\N	2026-06-26 13:44:20.451364	0.2	6000	6200	1	2026-06-26 13:44:20.384706	COMPLETED	Local	0.00	33
+34	CHARGER_01	1	1	1	\N	2026-06-26 13:44:20.570057	0.1	7000	7100	1	2026-06-26 13:44:20.522341	COMPLETED	Local	0.00	34
+35	CHARGER_01	1	1	1	\N	2026-06-26 13:44:20.686225	0.1	8000	8100	1	2026-06-26 13:44:20.640521	COMPLETED	Local	0.00	35
+36	CHARGER_01	1	1	1	\N	2026-06-26 13:44:20.813032	0.1	9000	9100	1	2026-06-26 13:44:20.755819	COMPLETED	Local	0.00	36
+37	CHARGER_01	1	1	1	\N	2026-06-26 13:44:22.049508	0.1	10000	10100	1	2026-06-26 13:44:21.930311	COMPLETED	Local	0.00	37
+38	CHARGER_01	1	1	1	\N	2026-06-26 13:44:22.262448	0.2	11000	11200	1	2026-06-26 13:44:22.134724	COMPLETED	Local	0.00	38
+39	CHARGER_01	1	1	1	\N	2026-06-26 13:44:22.470096	0.1	12000	12100	1	2026-06-26 13:44:22.366246	COMPLETED	Local	0.00	39
+40	CHARGER_01	1	1	1	\N	2026-06-26 13:44:22.835792	\N	13000	\N	1	2026-06-26 13:44:22.699004	COMPLETED	PowerUp	\N	40
+41	CHARGER_01	1	1	1	\N	2026-06-29 07:31:14.438084	\N	14000	\N	1	2026-06-26 13:44:22.921438	COMPLETED	PowerUp	\N	41
+42	CHARGER_01	1	1	1	\N	2026-06-29 07:31:15.487505	0.1	1000	1100	1	2026-06-29 07:31:15.17689	COMPLETED	Local	0.00	42
+43	CHARGER_01	1	2	1	\N	2026-06-29 07:31:15.553555	0.1	2000	2100	1	2026-06-29 07:31:15.398747	COMPLETED	Local	0.00	43
+44	CHARGER_01	1	1	1	\N	2026-06-29 07:31:15.763013	0.1	3000	3100	1	2026-06-29 07:31:15.657584	COMPLETED	Local	0.00	44
+45	CHARGER_01	1	1	1	\N	2026-06-29 07:31:15.951572	0.1	4000	4100	1	2026-06-29 07:31:15.872581	COMPLETED	Local	0.00	45
+46	CHARGER_01	1	1	1	\N	2026-06-29 07:31:16.10978	0.1	5000	5100	1	2026-06-29 07:31:16.047434	COMPLETED	Local	0.00	46
+47	CHARGER_01	1	1	1	\N	2026-06-29 07:31:16.344037	0.2	6000	6200	1	2026-06-29 07:31:16.21401	COMPLETED	Local	0.00	47
+48	CHARGER_01	1	1	1	\N	2026-06-29 07:31:16.490922	0.1	7000	7100	1	2026-06-29 07:31:16.429203	COMPLETED	Local	0.00	48
+49	CHARGER_01	1	1	1	\N	2026-06-29 07:31:16.625218	0.1	8000	8100	1	2026-06-29 07:31:16.569467	COMPLETED	Local	0.00	49
+50	CHARGER_01	1	1	1	\N	2026-06-29 07:31:16.751084	0.1	9000	9100	1	2026-06-29 07:31:16.688066	COMPLETED	Local	0.00	50
+51	CHARGER_01	1	1	1	\N	2026-06-29 07:31:17.921122	0.1	10000	10100	1	2026-06-29 07:31:17.859696	COMPLETED	Local	0.00	51
+52	CHARGER_01	1	1	1	\N	2026-06-29 07:31:18.073612	0.2	11000	11200	1	2026-06-29 07:31:17.9817	COMPLETED	Local	0.00	52
+53	CHARGER_01	1	1	1	\N	2026-06-29 07:31:18.180987	0.1	12000	12100	1	2026-06-29 07:31:18.14611	COMPLETED	Local	0.00	53
+54	CHARGER_01	1	1	1	\N	2026-06-29 07:31:18.32639	\N	13000	\N	1	2026-06-29 07:31:18.259032	COMPLETED	PowerUp	\N	54
+56	CHARGER_003	1	1	1	\N	2026-06-29 07:39:55.59131	0.835	1000	1835	3	2026-06-29 07:34:55.039411	COMPLETED	Local	0.00	56
+60	CHARGER_003	1	2	2	\N	2026-06-29 07:39:55.640504	1.203	1000	2203	3	2026-06-29 07:35:05.135573	COMPLETED	Local	0.00	60
+57	CHARGER_004	1	1	3	\N	2026-06-29 07:39:58.117348	1.179	1000	2179	1	2026-06-29 07:34:57.581479	COMPLETED	Local	0.00	57
+62	CHARGER_004	1	2	4	\N	2026-06-29 07:39:58.147257	0.879	1000	1879	1	2026-06-29 07:35:07.644031	COMPLETED	Local	0.00	62
+58	CHARGER_005	1	1	5	\N	2026-06-29 07:40:01.11336	1.193	1000	2193	3	2026-06-29 07:35:00.556344	COMPLETED	Local	0.00	58
+64	CHARGER_005	1	2	6	\N	2026-06-29 07:40:01.14205	0.85	1000	1850	3	2026-06-29 07:35:10.613424	COMPLETED	Local	0.00	64
+59	CHARGER_006	1	1	7	\N	2026-06-29 07:40:04.077054	1.079	1000	2079	1	2026-06-29 07:35:03.554198	COMPLETED	Local	0.00	59
+66	CHARGER_006	1	2	8	\N	2026-06-29 07:40:04.10815	0.969	1000	1969	1	2026-06-29 07:35:13.601342	COMPLETED	Local	0.00	66
+61	CHARGER_007	1	1	9	\N	2026-06-29 07:40:07.131418	1.043	1000	2043	3	2026-06-29 07:35:06.584939	COMPLETED	Local	0.00	61
+68	CHARGER_007	1	2	10	\N	2026-06-29 07:40:07.158518	0.942	1000	1942	3	2026-06-29 07:35:16.644229	COMPLETED	Local	0.00	68
+63	CP_001	1	1	11	\N	2026-06-29 07:40:10.046052	0.974	1000	1974	3	2026-06-29 07:35:09.561022	COMPLETED	Local	0.00	63
+55	CHARGER_01	1	1	1	\N	2026-06-29 07:35:14.475328	\N	14000	\N	1	2026-06-29 07:31:18.381035	COMPLETED	PowerUp	\N	55
+70	CP_001	1	2	12	\N	2026-06-29 07:40:10.079332	1.044	1000	2044	3	2026-06-29 07:35:19.613547	COMPLETED	Local	0.00	70
+65	C0012	1	1	13	\N	2026-06-29 07:40:13.105464	1.109	1000	2109	3	2026-06-29 07:35:12.58136	COMPLETED	Local	0.00	65
+72	C0012	1	2	14	\N	2026-06-29 07:40:13.134007	1.081	1000	2081	3	2026-06-29 07:35:22.645666	COMPLETED	Local	0.00	72
+67	CHARGER_01	1	1	15	\N	2026-06-29 07:40:16.101925	1.189	1000	2189	1	2026-06-29 07:35:15.578531	COMPLETED	Local	0.00	67
+73	CHARGER_01	1	2	16	\N	2026-06-29 07:40:16.127514	1.074	1000	2074	1	2026-06-29 07:35:25.649557	COMPLETED	Local	0.00	73
+69	CP_TEST_LOCATION	1	1	17	\N	2026-06-29 07:40:19.106027	0.949	1000	1949	1	2026-06-29 07:35:18.544746	COMPLETED	Local	0.00	69
+74	CP_TEST_LOCATION	1	2	18	\N	2026-06-29 07:40:19.130544	1.003	1000	2003	1	2026-06-29 07:35:28.605571	COMPLETED	Local	0.00	74
+71	adasd	1	1	19	\N	2026-06-29 07:40:22.05847	0.963	1000	1963	1	2026-06-29 07:35:21.564818	COMPLETED	Local	0.00	71
+75	adasd	1	2	20	\N	2026-06-29 07:40:22.095203	1.154	1000	2154	1	2026-06-29 07:35:31.628439	COMPLETED	Local	0.00	75
+76	adasd	1	1	1	\N	2026-06-29 07:52:37.764487	0.825	1000	1825	1	2026-06-29 07:47:37.136397	COMPLETED	Local	0.00	76
+80	adasd	1	2	2	\N	2026-06-29 07:52:37.801358	0.863	1000	1863	1	2026-06-29 07:47:47.321806	COMPLETED	Local	0.00	80
+77	CHARGER_003	1	1	3	\N	2026-06-29 07:52:39.902232	1.124	1000	2124	3	2026-06-29 07:47:39.323225	COMPLETED	Local	0.00	77
+82	CHARGER_003	1	2	4	\N	2026-06-29 07:52:39.930553	1.097	1000	2097	3	2026-06-29 07:47:49.396396	COMPLETED	Local	0.00	82
+78	CHARGER_004	1	1	5	\N	2026-06-29 07:52:42.876242	1.306	1000	2306	1	2026-06-29 07:47:42.298789	COMPLETED	Local	0.00	78
+84	CHARGER_004	1	2	6	\N	2026-06-29 07:52:42.912016	0.912	1000	1912	1	2026-06-29 07:47:52.345653	COMPLETED	Local	0.00	84
+79	CHARGER_005	1	1	7	\N	2026-06-29 07:52:45.895412	0.989	1000	1989	3	2026-06-29 07:47:45.307237	COMPLETED	Local	0.00	79
+86	CHARGER_005	1	2	8	\N	2026-06-29 07:52:45.947241	1.085	1000	2085	3	2026-06-29 07:47:55.366975	COMPLETED	Local	0.00	86
+81	CHARGER_006	1	1	9	\N	2026-06-29 07:52:48.908983	1.184	1000	2184	1	2026-06-29 07:47:48.293498	COMPLETED	Local	0.00	81
+88	CHARGER_006	1	2	10	\N	2026-06-29 07:52:48.955513	0.931	1000	1931	1	2026-06-29 07:47:58.347675	COMPLETED	Local	0.00	88
+83	CHARGER_007	1	1	11	\N	2026-06-29 07:52:51.841208	0.933	1000	1933	3	2026-06-29 07:47:51.296095	COMPLETED	Local	0.00	83
+90	CHARGER_007	1	2	12	\N	2026-06-29 07:52:51.893985	0.858	1000	1858	3	2026-06-29 07:48:01.344259	COMPLETED	Local	0.00	90
+85	CP_001	1	1	13	\N	2026-06-29 07:52:54.830506	1.16	1000	2160	3	2026-06-29 07:47:54.303835	COMPLETED	Local	0.00	85
+92	CP_001	1	2	14	\N	2026-06-29 07:52:54.871039	0.805	1000	1805	3	2026-06-29 07:48:04.363124	COMPLETED	Local	0.00	92
+87	C0012	1	1	15	\N	2026-06-29 07:52:57.908343	0.965	1000	1965	3	2026-06-29 07:47:57.329719	COMPLETED	Local	0.00	87
+93	C0012	1	2	16	\N	2026-06-29 07:52:57.966171	1.052	1000	2052	3	2026-06-29 07:48:07.39038	COMPLETED	Local	0.00	93
+89	CHARGER_01	1	1	17	\N	2026-06-29 07:53:00.831838	1.142	1000	2142	1	2026-06-29 07:48:00.290078	COMPLETED	Local	0.00	89
+94	CHARGER_01	1	2	18	\N	2026-06-29 07:53:00.876221	1.109	1000	2109	1	2026-06-29 07:48:10.347197	COMPLETED	Local	0.00	94
+91	CP_TEST_LOCATION	1	1	19	\N	2026-06-29 07:53:03.901802	1.134	1000	2134	1	2026-06-29 07:48:03.278567	COMPLETED	Local	0.00	91
+95	CP_TEST_LOCATION	1	2	20	\N	2026-06-29 07:53:03.958012	1.062	1000	2062	1	2026-06-29 07:48:13.341108	COMPLETED	Local	0.00	95
+96	adasd	1	1	1	\N	2026-06-29 08:17:31.197108	1.226	1000	2226	1	2026-06-29 08:12:30.515886	COMPLETED	Local	0.00	96
+101	adasd	1	2	2	\N	2026-06-29 08:17:31.474016	0.88	1000	1880	1	2026-06-29 08:12:40.729166	COMPLETED	Local	0.00	101
+97	CP_TEST_LOCATION	1	1	3	\N	2026-06-29 08:17:32.060511	1.04	1000	2040	1	2026-06-29 08:12:31.521166	COMPLETED	Local	0.00	97
+98	CHARGER_01	1	1	5	\N	2026-06-29 08:17:35.053645	1.124	1000	2124	1	2026-06-29 08:12:34.528604	COMPLETED	Local	0.00	98
+104	CHARGER_01	1	2	6	\N	2026-06-29 08:17:35.075578	0.926	1000	1926	1	2026-06-29 08:12:44.606342	COMPLETED	Local	0.00	104
+99	C0012	1	1	7	\N	2026-06-29 08:17:38.065258	0.866	1000	1866	3	2026-06-29 08:12:37.511258	COMPLETED	Local	0.00	99
+100	CP_001	1	1	9	\N	2026-06-29 08:17:41.054661	1.004	1000	2004	3	2026-06-29 08:12:40.539077	COMPLETED	Local	0.00	100
+103	CHARGER_007	1	1	11	\N	2026-06-29 08:17:44.110415	1.084	1000	2084	3	2026-06-29 08:12:43.514026	COMPLETED	Local	0.00	103
+102	CP_TEST_LOCATION	1	2	4	\N	2026-06-29 08:17:32.085234	1.086	1000	2086	1	2026-06-29 08:12:41.578668	COMPLETED	Local	0.00	102
+106	C0012	1	2	8	\N	2026-06-29 08:17:38.09665	0.807	1000	1807	3	2026-06-29 08:12:47.578632	COMPLETED	Local	0.00	106
+108	CP_001	1	2	10	\N	2026-06-29 08:17:41.087352	1.312	1000	2312	3	2026-06-29 08:12:50.608002	COMPLETED	Local	0.00	108
+110	CHARGER_007	1	2	12	\N	2026-06-29 08:17:44.138484	1.083	1000	2083	3	2026-06-29 08:12:53.577773	COMPLETED	Local	0.00	110
+105	CHARGER_006	1	1	13	\N	2026-06-29 08:17:47.05604	1.047	1000	2047	1	2026-06-29 08:12:46.512765	COMPLETED	Local	0.00	105
+112	CHARGER_006	1	2	14	\N	2026-06-29 08:17:47.081059	0.935	1000	1935	1	2026-06-29 08:12:56.568108	COMPLETED	Local	0.00	112
+107	CHARGER_005	1	1	15	\N	2026-06-29 08:17:50.16904	0.937	1000	1937	3	2026-06-29 08:12:49.511638	COMPLETED	Local	0.00	107
+113	CHARGER_005	1	2	16	\N	2026-06-29 08:17:50.192727	1.181	1000	2181	3	2026-06-29 08:12:59.578973	COMPLETED	Local	0.00	113
+109	CHARGER_004	1	1	17	\N	2026-06-29 08:17:53.066547	1.074	1000	2074	1	2026-06-29 08:12:52.5076	COMPLETED	Local	0.00	109
+114	CHARGER_004	1	2	18	\N	2026-06-29 08:17:53.090908	1.125	1000	2125	1	2026-06-29 08:13:02.56194	COMPLETED	Local	0.00	114
+111	CHARGER_003	1	1	19	\N	2026-06-29 08:17:56.039879	1.053	1000	2053	3	2026-06-29 08:12:55.516335	COMPLETED	Local	0.00	111
+115	CHARGER_003	1	2	20	\N	2026-06-29 08:17:56.063146	0.751	1000	1751	3	2026-06-29 08:13:05.576294	COMPLETED	Local	0.00	115
+116	CHARGER_003	1	1	1	\N	2026-06-30 06:25:40.724271	0.241	1000	1241	3	2026-06-30 06:24:40.350636	COMPLETED	Local	0.00	116
+121	CHARGER_003	1	2	2	\N	2026-06-30 06:25:40.969613	0.193	1000	1193	3	2026-06-30 06:24:50.624163	COMPLETED	Local	0.00	121
+117	CHARGER_004	1	1	3	\N	2026-06-30 06:25:41.310113	0.332	1000	1332	1	2026-06-30 06:24:41.1394	COMPLETED	Local	0.00	117
+122	CHARGER_004	1	2	4	\N	2026-06-30 06:25:41.343102	0.182	1000	1182	1	2026-06-30 06:24:51.22802	COMPLETED	Local	0.00	122
+118	CHARGER_005	1	1	5	\N	2026-06-30 06:25:44.268307	0.114	1000	1114	3	2026-06-30 06:24:44.100774	COMPLETED	Local	0.00	118
+124	CHARGER_005	1	2	6	\N	2026-06-30 06:25:44.301074	0.131	1000	1131	3	2026-06-30 06:24:54.163325	COMPLETED	Local	0.00	124
+119	CHARGER_006	1	1	7	\N	2026-06-30 06:25:47.301875	0.191	1000	1191	1	2026-06-30 06:24:47.132137	COMPLETED	Local	0.00	119
+126	CHARGER_006	1	2	8	\N	2026-06-30 06:25:47.330116	0.11	1000	1110	1	2026-06-30 06:24:57.191006	COMPLETED	Local	0.00	126
+120	CHARGER_007	1	1	9	\N	2026-06-30 06:25:50.272932	0.196	1000	1196	3	2026-06-30 06:24:50.0996	COMPLETED	Local	0.00	120
+128	CHARGER_007	1	2	10	\N	2026-06-30 06:25:50.306539	0.173	1000	1173	3	2026-06-30 06:25:00.171166	COMPLETED	Local	0.00	128
+123	CP_001	1	1	11	\N	2026-06-30 06:25:53.309131	0.109	1000	1109	3	2026-06-30 06:24:53.146595	COMPLETED	Local	0.00	123
+130	CP_001	1	2	12	\N	2026-06-30 06:25:53.339159	0.223	1000	1223	3	2026-06-30 06:25:03.223057	COMPLETED	Local	0.00	130
+125	C0012	1	1	13	\N	2026-06-30 06:25:56.238849	0.174	1000	1174	3	2026-06-30 06:24:56.103016	COMPLETED	Local	0.00	125
+132	C0012	1	2	14	\N	2026-06-30 06:25:56.281943	0.19	1000	1190	3	2026-06-30 06:25:06.163826	COMPLETED	Local	0.00	132
+127	CHARGER_01	1	1	15	\N	2026-06-30 06:25:59.234221	0.195	1000	1195	1	2026-06-30 06:24:59.09275	COMPLETED	Local	0.00	127
+133	CHARGER_01	1	2	16	\N	2026-06-30 06:25:59.263527	0.144	1000	1144	1	2026-06-30 06:25:09.155184	COMPLETED	Local	0.00	133
+129	CP_TEST_LOCATION	1	1	17	\N	2026-06-30 06:26:02.256906	0.13	1000	1130	1	2026-06-30 06:25:02.112298	COMPLETED	Local	0.00	129
+134	CP_TEST_LOCATION	1	2	18	\N	2026-06-30 06:26:02.285669	0.141	1000	1141	1	2026-06-30 06:25:12.186246	COMPLETED	Local	0.00	134
+131	adasd	1	1	19	\N	2026-06-30 06:26:05.235554	0.15	1000	1150	1	2026-06-30 06:25:05.100149	COMPLETED	Local	0.00	131
+135	adasd	1	2	20	\N	2026-06-30 06:26:05.267526	0.259	1000	1259	1	2026-06-30 06:25:15.164418	COMPLETED	Local	0.00	135
+176	CP_001	1	1	1	\N	2026-06-30 08:42:04.69519	0.14	\N	\N	3	2026-06-30 08:41:04.53563	COMPLETED	\N	0.00	176
+180	CP_001	1	2	2	\N	2026-06-30 08:42:04.723398	0.224	\N	\N	3	2026-06-30 08:41:14.611094	COMPLETED	\N	0.00	180
+177	C0012	1	1	3	\N	2026-06-30 08:42:07.334858	0.181	\N	\N	3	2026-06-30 08:41:07.14217	COMPLETED	\N	0.00	177
+182	C0012	1	2	4	\N	2026-06-30 08:42:07.37238	0.094	\N	\N	3	2026-06-30 08:41:17.2254	COMPLETED	\N	0.00	182
+178	CHARGER_01	1	1	5	\N	2026-06-30 08:42:10.339491	0.192	\N	\N	1	2026-06-30 08:41:10.143298	COMPLETED	\N	0.00	178
+184	CHARGER_01	1	2	6	\N	2026-06-30 08:42:10.375099	0.223	\N	\N	1	2026-06-30 08:41:20.257445	COMPLETED	\N	0.00	184
+179	CP_TEST_LOCATION	1	1	7	\N	2026-06-30 08:42:13.27141	0.152	\N	\N	1	2026-06-30 08:41:13.134307	COMPLETED	\N	0.00	179
+186	CP_TEST_LOCATION	1	2	8	\N	2026-06-30 08:42:13.304228	0.1	\N	\N	1	2026-06-30 08:41:23.195809	COMPLETED	\N	0.00	186
+181	adasd	1	1	9	\N	2026-06-30 08:42:16.25461	0.264	\N	\N	1	2026-06-30 08:41:16.107519	COMPLETED	\N	0.00	181
+188	adasd	1	2	10	\N	2026-06-30 08:42:16.291716	0.141	\N	\N	1	2026-06-30 08:41:26.169305	COMPLETED	\N	0.00	188
+183	CHARGER_003	1	1	11	\N	2026-06-30 08:42:19.307736	0.3	\N	\N	3	2026-06-30 08:41:19.141472	COMPLETED	\N	0.00	183
+190	CHARGER_003	1	2	12	\N	2026-06-30 08:42:19.341047	0.112	\N	\N	3	2026-06-30 08:41:29.204737	COMPLETED	\N	0.00	190
+185	CHARGER_004	1	1	13	\N	2026-06-30 08:42:22.328043	0.243	\N	\N	1	2026-06-30 08:41:22.165356	COMPLETED	\N	0.00	185
+192	CHARGER_004	1	2	14	\N	2026-06-30 08:42:22.362595	0.241	\N	\N	1	2026-06-30 08:41:32.238016	COMPLETED	\N	0.00	192
+187	CHARGER_005	1	1	15	\N	2026-06-30 08:42:25.448487	0.255	\N	\N	3	2026-06-30 08:41:25.221449	COMPLETED	\N	0.00	187
+193	CHARGER_005	1	2	16	\N	2026-06-30 08:42:25.484567	0.163	\N	\N	3	2026-06-30 08:41:35.36216	COMPLETED	\N	0.00	193
+189	CHARGER_006	1	1	17	\N	2026-06-30 08:42:28.389551	0.312	\N	\N	1	2026-06-30 08:41:28.219936	COMPLETED	\N	0.00	189
+194	CHARGER_006	1	2	18	\N	2026-06-30 08:42:28.42517	0.082	\N	\N	1	2026-06-30 08:41:38.296297	COMPLETED	\N	0.00	194
+191	CHARGER_007	1	1	19	\N	2026-06-30 08:42:31.318224	0.211	\N	\N	3	2026-06-30 08:41:31.142324	COMPLETED	\N	0.00	191
+195	CHARGER_007	1	2	20	\N	2026-06-30 08:42:31.358735	0.219	\N	\N	3	2026-06-30 08:41:41.208241	COMPLETED	\N	0.00	195
+196	CHARGER_003	1	1	1	\N	2026-06-30 08:50:32.642144	0.242	\N	\N	3	2026-06-30 08:49:32.460074	COMPLETED	\N	0.00	196
+200	CHARGER_003	1	2	2	\N	2026-06-30 08:50:32.67408	0.077	\N	\N	3	2026-06-30 08:49:42.56647	COMPLETED	\N	0.00	200
+197	CHARGER_004	1	1	3	\N	2026-06-30 08:50:35.174738	0.308	\N	\N	1	2026-06-30 08:49:35.032334	COMPLETED	\N	0.00	197
+202	CHARGER_004	1	2	4	\N	2026-06-30 08:50:35.212874	0.077	\N	\N	1	2026-06-30 08:49:45.080214	COMPLETED	\N	0.00	202
+198	CHARGER_005	1	1	5	\N	2026-06-30 08:50:38.101504	0.197	\N	\N	3	2026-06-30 08:49:37.982624	COMPLETED	\N	0.00	198
+204	CHARGER_005	1	2	6	\N	2026-06-30 08:50:38.135085	0.271	\N	\N	3	2026-06-30 08:49:48.037763	COMPLETED	\N	0.00	204
+199	CHARGER_006	1	1	7	\N	2026-06-30 08:50:41.127206	0.149	\N	\N	1	2026-06-30 08:49:40.988317	COMPLETED	\N	0.00	199
+206	CHARGER_006	1	2	8	\N	2026-06-30 08:50:41.166504	0.15	\N	\N	1	2026-06-30 08:49:51.048987	COMPLETED	\N	0.00	206
+201	CHARGER_007	1	1	9	\N	2026-06-30 08:50:44.114705	0.171	\N	\N	3	2026-06-30 08:49:43.982732	COMPLETED	\N	0.00	201
+208	CHARGER_007	1	2	10	\N	2026-06-30 08:50:44.150774	0.212	\N	\N	3	2026-06-30 08:49:54.026001	COMPLETED	\N	0.00	208
+203	CP_001	1	1	11	\N	2026-06-30 08:50:47.119153	0.26	\N	\N	3	2026-06-30 08:49:46.978874	COMPLETED	\N	0.00	203
+210	CP_001	1	2	12	\N	2026-06-30 08:50:47.156363	0.067	\N	\N	3	2026-06-30 08:49:57.035425	COMPLETED	\N	0.00	210
+205	C0012	1	1	13	\N	2026-06-30 08:50:50.14881	0.239	\N	\N	3	2026-06-30 08:49:50.005632	COMPLETED	\N	0.00	205
+212	C0012	1	2	14	\N	2026-06-30 08:50:50.184181	0.191	\N	\N	3	2026-06-30 08:50:00.069446	COMPLETED	\N	0.00	212
+207	CHARGER_01	1	1	15	\N	2026-06-30 08:50:53.108314	0.258	\N	\N	1	2026-06-30 08:49:52.979787	COMPLETED	\N	0.00	207
+213	CHARGER_01	1	2	16	\N	2026-06-30 08:50:53.139298	0.158	\N	\N	1	2026-06-30 08:50:03.02526	COMPLETED	\N	0.00	213
+209	CP_TEST_LOCATION	1	1	17	\N	2026-06-30 08:50:56.121667	0.171	\N	\N	1	2026-06-30 08:49:55.979186	COMPLETED	\N	0.00	209
+214	CP_TEST_LOCATION	1	2	18	\N	2026-06-30 08:50:56.152572	0.256	\N	\N	1	2026-06-30 08:50:06.028351	COMPLETED	\N	0.00	214
+211	adasd	1	1	19	\N	2026-06-30 08:50:59.164467	0.252	\N	\N	1	2026-06-30 08:49:59.016924	COMPLETED	\N	0.00	211
+215	adasd	1	2	20	\N	2026-06-30 08:50:59.198978	0.086	\N	\N	1	2026-06-30 08:50:09.083392	COMPLETED	\N	0.00	215
+236	CHARGER_004	1	1	5	\N	2026-06-30 09:00:33.070386	0.195	\N	\N	1	2026-06-30 08:59:32.921776	COMPLETED	\N	2.93	236
+240	CHARGER_004	1	2	6	\N	2026-06-30 09:00:33.110123	0.173	\N	\N	1	2026-06-30 08:59:42.979248	COMPLETED	\N	2.60	240
+237	CHARGER_005	1	1	7	\N	2026-06-30 09:00:35.930659	0.112	\N	\N	3	2026-06-30 08:59:35.790038	COMPLETED	\N	1.68	237
+242	CHARGER_005	1	2	8	\N	2026-06-30 09:00:35.963953	0.141	\N	\N	3	2026-06-30 08:59:45.860031	COMPLETED	\N	2.12	242
+238	CHARGER_006	1	1	9	\N	2026-06-30 09:00:38.921987	0.32	\N	\N	1	2026-06-30 08:59:38.799524	COMPLETED	\N	4.80	238
+244	CHARGER_006	1	2	10	\N	2026-06-30 09:00:38.953274	0.146	\N	\N	1	2026-06-30 08:59:48.848331	COMPLETED	\N	2.19	244
+239	CHARGER_007	1	1	11	\N	2026-06-30 09:00:41.962249	0.259	\N	\N	3	2026-06-30 08:59:41.806439	COMPLETED	\N	3.89	239
+246	CHARGER_007	1	2	12	\N	2026-06-30 09:00:42.008208	0.245	\N	\N	3	2026-06-30 08:59:51.877231	COMPLETED	\N	3.68	246
+241	CP_001	1	1	13	\N	2026-06-30 09:00:44.904602	0.24	\N	\N	3	2026-06-30 08:59:44.784427	COMPLETED	\N	3.60	241
+248	CP_001	1	2	14	\N	2026-06-30 09:00:44.930811	0.153	\N	\N	3	2026-06-30 08:59:54.841849	COMPLETED	\N	2.30	248
+243	C0012	1	1	15	\N	2026-06-30 09:00:47.933186	0.242	\N	\N	3	2026-06-30 08:59:47.797131	COMPLETED	\N	3.63	243
+249	C0012	1	2	16	\N	2026-06-30 09:00:47.964139	0.26	\N	\N	3	2026-06-30 08:59:57.866034	COMPLETED	\N	3.90	249
+245	CHARGER_01	1	1	17	\N	2026-06-30 09:00:50.927668	0.201	\N	\N	1	2026-06-30 08:59:50.805355	COMPLETED	\N	3.02	245
+250	CHARGER_01	1	2	18	\N	2026-06-30 09:00:50.961361	0.142	\N	\N	1	2026-06-30 09:00:00.8563	COMPLETED	\N	2.13	250
+247	CP_TEST_LOCATION	1	1	19	\N	2026-06-30 09:00:53.932106	0.173	\N	\N	1	2026-06-30 08:59:53.792957	COMPLETED	\N	2.60	247
+251	CP_TEST_LOCATION	1	2	20	\N	2026-06-30 09:00:53.963791	0.228	\N	\N	1	2026-06-30 09:00:03.850963	COMPLETED	\N	3.42	251
+252	CHARGER_003	1	1	1	\N	2026-06-30 10:13:34.213995	1.17	\N	\N	3	2026-06-30 10:08:33.565322	COMPLETED	\N	17.55	252
+256	CHARGER_003	1	2	2	\N	2026-06-30 10:13:34.260835	1.16	\N	\N	3	2026-06-30 10:08:43.689799	COMPLETED	\N	17.40	256
+253	CHARGER_004	1	1	3	\N	2026-06-30 10:13:35.911048	1.119	\N	\N	1	2026-06-30 10:08:35.485562	COMPLETED	\N	16.79	253
+258	CHARGER_004	1	2	4	\N	2026-06-30 10:13:35.933383	1.115	\N	\N	1	2026-06-30 10:08:45.539773	COMPLETED	\N	16.73	258
+254	CHARGER_005	1	1	5	\N	2026-06-30 10:13:38.921442	0.859	\N	\N	3	2026-06-30 10:08:38.529972	COMPLETED	\N	12.89	254
+260	CHARGER_005	1	2	6	\N	2026-06-30 10:13:38.93747	1.143	\N	\N	3	2026-06-30 10:08:48.591339	COMPLETED	\N	17.15	260
+255	CHARGER_006	1	1	7	\N	2026-06-30 10:13:41.917412	0.845	\N	\N	1	2026-06-30 10:08:41.488794	COMPLETED	\N	12.68	255
+262	CHARGER_006	1	2	8	\N	2026-06-30 10:13:41.943183	0.982	\N	\N	1	2026-06-30 10:08:51.542269	COMPLETED	\N	14.73	262
+257	CHARGER_007	1	1	9	\N	2026-06-30 10:13:44.889672	0.77	\N	\N	3	2026-06-30 10:08:44.495208	COMPLETED	\N	11.55	257
+264	CHARGER_007	1	2	10	\N	2026-06-30 10:13:44.909808	1.036	\N	\N	3	2026-06-30 10:08:54.540669	COMPLETED	\N	15.54	264
+259	CP_001	1	1	11	\N	2026-06-30 10:13:47.925688	0.948	\N	\N	3	2026-06-30 10:08:47.514387	COMPLETED	\N	14.22	259
+266	CP_001	1	2	12	\N	2026-06-30 10:13:47.941089	1.275	\N	\N	3	2026-06-30 10:08:57.573239	COMPLETED	\N	19.13	266
+261	C0012	1	1	13	\N	2026-06-30 10:13:50.890787	0.806	\N	\N	3	2026-06-30 10:08:50.484045	COMPLETED	\N	12.09	261
+216	CHARGER_007	1	1	1	\N	2026-06-30 08:56:37.759505	0.291	\N	\N	3	2026-06-30 08:55:37.62478	COMPLETED	\N	4.37	216
+696	CP_TEST_LOCATION	1	2	2	\N	2026-07-01 10:47:45.331705	0.816	\N	\N	1	2026-07-01 10:42:54.765361	COMPLETED	\N	12.24	696
+693	adasd	1	1	3	\N	2026-07-01 10:47:47.691294	0.948	\N	\N	1	2026-07-01 10:42:47.029874	COMPLETED	\N	14.22	693
+698	adasd	1	2	4	\N	2026-07-01 10:47:47.728299	1.014	\N	\N	1	2026-07-01 10:42:57.146091	COMPLETED	\N	15.21	698
+694	CHARGER_003	1	1	5	\N	2026-07-01 10:47:50.618617	1.027	\N	\N	3	2026-07-01 10:42:50.009019	COMPLETED	\N	15.41	694
+700	CHARGER_003	1	2	6	\N	2026-07-01 10:47:50.651564	0.923	\N	\N	3	2026-07-01 10:43:00.096791	COMPLETED	\N	13.85	700
+695	CHARGER_004	1	1	7	\N	2026-07-01 10:47:53.580066	1.201	\N	\N	1	2026-07-01 10:42:52.996249	COMPLETED	\N	18.02	695
+702	CHARGER_004	1	2	8	\N	2026-07-01 10:47:53.619243	0.944	\N	\N	1	2026-07-01 10:43:03.0711	COMPLETED	\N	14.16	702
+697	CHARGER_005	1	1	9	\N	2026-07-01 10:47:56.561334	1.107	\N	\N	3	2026-07-01 10:42:55.978899	COMPLETED	\N	16.61	697
+704	CHARGER_005	1	2	10	\N	2026-07-01 10:47:56.588971	0.897	\N	\N	3	2026-07-01 10:43:06.057966	COMPLETED	\N	13.46	704
+699	CHARGER_006	1	1	11	\N	2026-07-01 10:47:59.60382	0.776	\N	\N	1	2026-07-01 10:42:58.994449	COMPLETED	\N	11.64	699
+706	CHARGER_006	1	2	12	\N	2026-07-01 10:47:59.639035	0.9	\N	\N	1	2026-07-01 10:43:09.111272	COMPLETED	\N	13.50	706
+701	CHARGER_007	1	1	13	\N	2026-07-01 10:48:02.671373	0.734	\N	\N	3	2026-07-01 10:43:02.043267	COMPLETED	\N	11.01	701
+708	CHARGER_007	1	2	14	\N	2026-07-01 10:48:02.710995	1.032	\N	\N	3	2026-07-01 10:43:12.123653	COMPLETED	\N	15.48	708
+703	CP_001	1	1	15	\N	2026-07-01 10:48:05.583888	1.133	\N	\N	3	2026-07-01 10:43:04.993051	COMPLETED	\N	17.00	703
+709	CP_001	1	2	16	\N	2026-07-01 10:48:05.617341	1.121	\N	\N	3	2026-07-01 10:43:15.064016	COMPLETED	\N	16.82	709
+705	C0012	1	1	17	\N	2026-07-01 10:48:08.627875	1.007	\N	\N	3	2026-07-01 10:43:08.021795	COMPLETED	\N	15.11	705
+707	CHARGER_01	1	1	19	\N	2026-07-01 10:48:11.553852	1.111	\N	\N	1	2026-07-01 10:43:10.986427	COMPLETED	\N	16.67	707
+711	CHARGER_01	1	2	20	\N	2026-07-01 10:48:11.584637	1.067	\N	\N	1	2026-07-01 10:43:21.048981	COMPLETED	\N	16.01	711
+268	C0012	1	2	14	\N	2026-06-30 10:13:50.905675	1.253	\N	\N	3	2026-06-30 10:09:00.522637	COMPLETED	\N	18.80	268
+263	CHARGER_01	1	1	15	\N	2026-06-30 10:13:54.029976	1.027	\N	\N	1	2026-06-30 10:08:53.609071	COMPLETED	\N	15.41	263
+269	CHARGER_01	1	2	16	\N	2026-06-30 10:13:54.049442	1.237	\N	\N	1	2026-06-30 10:09:03.65447	COMPLETED	\N	18.56	269
+265	CP_TEST_LOCATION	1	1	17	\N	2026-06-30 10:13:56.881005	0.853	\N	\N	1	2026-06-30 10:08:56.486058	COMPLETED	\N	12.80	265
+270	CP_TEST_LOCATION	1	2	18	\N	2026-06-30 10:13:56.899095	1	\N	\N	1	2026-06-30 10:09:06.518337	COMPLETED	\N	15.00	270
+267	adasd	1	1	19	\N	2026-06-30 10:13:59.887176	1.162	\N	\N	1	2026-06-30 10:08:59.485455	COMPLETED	\N	17.43	267
+271	adasd	1	2	20	\N	2026-06-30 10:13:59.909395	0.95	\N	\N	1	2026-06-30 10:09:09.517434	COMPLETED	\N	14.25	271
+272	CP_001	1	1	1	\N	2026-06-30 10:19:12.793323	0.967	\N	\N	3	2026-06-30 10:14:12.355563	COMPLETED	\N	14.51	272
+276	CP_001	1	2	2	\N	2026-06-30 10:19:12.820012	0.96	\N	\N	3	2026-06-30 10:14:22.401215	COMPLETED	\N	14.40	276
+273	CHARGER_007	1	1	3	\N	2026-06-30 10:19:15.421574	1.024	\N	\N	3	2026-06-30 10:14:14.953144	COMPLETED	\N	15.36	273
+278	CHARGER_007	1	2	4	\N	2026-06-30 10:19:15.437363	1.157	\N	\N	3	2026-06-30 10:14:24.983494	COMPLETED	\N	17.36	278
+274	CHARGER_006	1	1	5	\N	2026-06-30 10:19:18.331119	0.846	\N	\N	1	2026-06-30 10:14:17.94339	COMPLETED	\N	12.69	274
+280	CHARGER_006	1	2	6	\N	2026-06-30 10:19:18.349182	1.005	\N	\N	1	2026-06-30 10:14:27.98541	COMPLETED	\N	15.08	280
+275	CHARGER_005	1	1	7	\N	2026-06-30 10:19:21.398422	1.062	\N	\N	3	2026-06-30 10:14:20.956275	COMPLETED	\N	15.93	275
+282	CHARGER_005	1	2	8	\N	2026-06-30 10:19:21.414149	0.997	\N	\N	3	2026-06-30 10:14:30.993191	COMPLETED	\N	14.96	282
+277	CHARGER_004	1	1	9	\N	2026-06-30 10:19:24.364018	0.977	\N	\N	1	2026-06-30 10:14:23.960354	COMPLETED	\N	14.66	277
+284	CHARGER_004	1	2	10	\N	2026-06-30 10:19:24.379992	0.928	\N	\N	1	2026-06-30 10:14:34.005238	COMPLETED	\N	13.92	284
+279	CHARGER_003	1	1	11	\N	2026-06-30 10:19:27.3965	1.162	\N	\N	3	2026-06-30 10:14:26.968956	COMPLETED	\N	17.43	279
+286	CHARGER_003	1	2	12	\N	2026-06-30 10:19:27.411295	0.965	\N	\N	3	2026-06-30 10:14:37.008639	COMPLETED	\N	14.48	286
+281	adasd	1	1	13	\N	2026-06-30 10:19:30.424486	1.279	\N	\N	1	2026-06-30 10:14:29.989031	COMPLETED	\N	19.19	281
+288	adasd	1	2	14	\N	2026-06-30 10:19:30.442185	1.165	\N	\N	1	2026-06-30 10:14:40.021974	COMPLETED	\N	17.48	288
+283	CP_TEST_LOCATION	1	1	15	\N	2026-06-30 10:19:33.471636	0.942	\N	\N	1	2026-06-30 10:14:32.975147	COMPLETED	\N	14.13	283
+289	CP_TEST_LOCATION	1	2	16	\N	2026-06-30 10:19:33.494536	0.987	\N	\N	1	2026-06-30 10:14:43.020939	COMPLETED	\N	14.81	289
+285	CHARGER_01	1	1	17	\N	2026-06-30 10:19:36.435863	1.121	\N	\N	1	2026-06-30 10:14:36.038422	COMPLETED	\N	16.82	285
+290	CHARGER_01	1	2	18	\N	2026-06-30 10:19:36.455528	0.824	\N	\N	1	2026-06-30 10:14:46.078102	COMPLETED	\N	12.36	290
+287	C0012	1	1	19	\N	2026-06-30 10:19:39.326487	1.12	\N	\N	3	2026-06-30 10:14:38.952434	COMPLETED	\N	16.80	287
+291	C0012	1	2	20	\N	2026-06-30 10:19:39.353259	1.086	\N	\N	3	2026-06-30 10:14:48.987912	COMPLETED	\N	16.29	291
+292	CHARGER_006	1	1	1	\N	2026-06-30 10:31:28.224345	1.239	\N	\N	1	2026-06-30 10:26:27.829294	COMPLETED	\N	18.59	292
+296	CHARGER_006	1	2	2	\N	2026-06-30 10:31:28.271257	0.95	\N	\N	1	2026-06-30 10:26:37.865125	COMPLETED	\N	14.25	296
+293	CHARGER_005	1	1	3	\N	2026-06-30 10:31:30.813601	0.938	\N	\N	3	2026-06-30 10:26:30.443683	COMPLETED	\N	14.07	293
+298	CHARGER_005	1	2	4	\N	2026-06-30 10:31:30.840133	0.857	\N	\N	3	2026-06-30 10:26:40.494041	COMPLETED	\N	12.86	298
+294	CHARGER_004	1	1	5	\N	2026-06-30 10:31:34.011034	1.058	\N	\N	1	2026-06-30 10:26:33.455562	COMPLETED	\N	15.87	294
+300	CHARGER_004	1	2	6	\N	2026-06-30 10:31:34.039155	1.137	\N	\N	1	2026-06-30 10:26:43.510847	COMPLETED	\N	17.06	300
+295	CHARGER_003	1	1	7	\N	2026-06-30 10:31:36.886938	1.132	\N	\N	3	2026-06-30 10:26:36.425109	COMPLETED	\N	16.98	295
+302	CHARGER_003	1	2	8	\N	2026-06-30 10:31:36.908423	0.945	\N	\N	3	2026-06-30 10:26:46.458201	COMPLETED	\N	14.18	302
+297	adasd	1	1	9	\N	2026-06-30 10:31:39.788586	1.373	\N	\N	1	2026-06-30 10:26:39.4116	COMPLETED	\N	20.60	297
+304	adasd	1	2	10	\N	2026-06-30 10:31:39.808886	1.101	\N	\N	1	2026-06-30 10:26:49.453796	COMPLETED	\N	16.52	304
+299	CP_TEST_LOCATION	1	1	11	\N	2026-06-30 10:31:42.919892	1.029	\N	\N	1	2026-06-30 10:26:42.407514	COMPLETED	\N	15.44	299
+306	CP_TEST_LOCATION	1	2	12	\N	2026-06-30 10:31:42.949538	0.834	\N	\N	1	2026-06-30 10:26:52.45933	COMPLETED	\N	12.51	306
+301	CHARGER_01	1	1	13	\N	2026-06-30 10:31:45.76677	0.982	\N	\N	1	2026-06-30 10:26:45.405494	COMPLETED	\N	14.73	301
+308	CHARGER_01	1	2	14	\N	2026-06-30 10:31:45.793219	1.16	\N	\N	1	2026-06-30 10:26:55.439723	COMPLETED	\N	17.40	308
+303	C0012	1	1	15	\N	2026-06-30 10:31:48.842197	1.024	\N	\N	3	2026-06-30 10:26:48.411395	COMPLETED	\N	15.36	303
+309	C0012	1	2	16	\N	2026-06-30 10:31:48.86376	0.993	\N	\N	3	2026-06-30 10:26:58.474394	COMPLETED	\N	14.90	309
+305	CP_001	1	1	17	\N	2026-06-30 10:31:51.868009	1.092	\N	\N	3	2026-06-30 10:26:51.438328	COMPLETED	\N	16.38	305
+310	CP_001	1	2	18	\N	2026-06-30 10:31:51.897357	1.197	\N	\N	3	2026-06-30 10:27:01.473104	COMPLETED	\N	17.96	310
+307	CHARGER_007	1	1	19	\N	2026-06-30 10:31:54.867517	0.909	\N	\N	3	2026-06-30 10:26:54.392279	COMPLETED	\N	13.64	307
+311	CHARGER_007	1	2	20	\N	2026-06-30 10:31:54.892026	0.879	\N	\N	3	2026-06-30 10:27:04.442186	COMPLETED	\N	13.19	311
+312	adasd	1	1	1	\N	2026-06-30 10:45:20.631929	1.222	\N	\N	1	2026-06-30 10:40:20.197276	COMPLETED	\N	18.33	312
+316	adasd	1	2	2	\N	2026-06-30 10:45:20.676456	1.05	\N	\N	1	2026-06-30 10:40:30.260609	COMPLETED	\N	15.75	316
+313	CP_TEST_LOCATION	1	1	3	\N	2026-06-30 10:45:23.17553	1.323	\N	\N	1	2026-06-30 10:40:22.771586	COMPLETED	\N	19.85	313
+318	CP_TEST_LOCATION	1	2	4	\N	2026-06-30 10:45:23.203522	0.77	\N	\N	1	2026-06-30 10:40:32.809328	COMPLETED	\N	11.55	318
+314	CHARGER_01	1	1	5	\N	2026-06-30 10:45:26.479519	1.187	\N	\N	1	2026-06-30 10:40:25.841058	COMPLETED	\N	17.81	314
+320	CHARGER_01	1	2	6	\N	2026-06-30 10:45:26.512598	0.902	\N	\N	1	2026-06-30 10:40:36.024802	COMPLETED	\N	13.53	320
+315	C0012	1	1	7	\N	2026-06-30 10:45:29.214047	1.141	\N	\N	3	2026-06-30 10:40:28.789	COMPLETED	\N	17.12	315
+322	C0012	1	2	8	\N	2026-06-30 10:45:29.241638	1.076	\N	\N	3	2026-06-30 10:40:38.83759	COMPLETED	\N	16.14	322
+317	CP_001	1	1	9	\N	2026-06-30 10:45:32.200307	1.114	\N	\N	3	2026-06-30 10:40:31.78525	COMPLETED	\N	16.71	317
+324	CP_001	1	2	10	\N	2026-06-30 10:45:32.229029	1.071	\N	\N	3	2026-06-30 10:40:41.837758	COMPLETED	\N	16.07	324
+319	CHARGER_007	1	1	11	\N	2026-06-30 10:45:35.211687	1.033	\N	\N	3	2026-06-30 10:40:34.789843	COMPLETED	\N	15.50	319
+326	CHARGER_007	1	2	12	\N	2026-06-30 10:45:35.255947	0.867	\N	\N	3	2026-06-30 10:40:44.835875	COMPLETED	\N	13.01	326
+321	CHARGER_006	1	1	13	\N	2026-06-30 10:45:38.224939	1.315	\N	\N	1	2026-06-30 10:40:37.778061	COMPLETED	\N	19.73	321
+328	CHARGER_006	1	2	14	\N	2026-06-30 10:45:38.254275	1.168	\N	\N	1	2026-06-30 10:40:47.833126	COMPLETED	\N	17.52	328
+323	CHARGER_005	1	1	15	\N	2026-06-30 10:45:41.182218	1.068	\N	\N	3	2026-06-30 10:40:40.750767	COMPLETED	\N	16.02	323
+329	CHARGER_005	1	2	16	\N	2026-06-30 10:45:41.213115	0.999	\N	\N	3	2026-06-30 10:40:50.803344	COMPLETED	\N	14.99	329
+325	CHARGER_004	1	1	17	\N	2026-06-30 10:45:44.155366	1.134	\N	\N	1	2026-06-30 10:40:43.761049	COMPLETED	\N	17.01	325
+330	CHARGER_004	1	2	18	\N	2026-06-30 10:45:44.185078	1.087	\N	\N	1	2026-06-30 10:40:53.816922	COMPLETED	\N	16.31	330
+327	CHARGER_003	1	1	19	\N	2026-06-30 10:45:47.183752	0.93	\N	\N	3	2026-06-30 10:40:46.763857	COMPLETED	\N	13.95	327
+331	CHARGER_003	1	2	20	\N	2026-06-30 10:45:47.218247	0.854	\N	\N	3	2026-06-30 10:40:56.806344	COMPLETED	\N	12.81	331
+332	CP_TEST_LOCATION	1	1	1	\N	2026-06-30 10:57:56.98286	1.127	\N	\N	1	2026-06-30 10:52:56.557308	COMPLETED	\N	16.91	332
+336	CP_TEST_LOCATION	1	2	2	\N	2026-06-30 10:57:57.013766	1.041	\N	\N	1	2026-06-30 10:53:06.624722	COMPLETED	\N	15.62	336
+333	CHARGER_01	1	1	3	\N	2026-06-30 10:57:59.547734	0.929	\N	\N	1	2026-06-30 10:52:59.154726	COMPLETED	\N	13.94	333
+338	CHARGER_01	1	2	4	\N	2026-06-30 10:57:59.566848	0.777	\N	\N	1	2026-06-30 10:53:09.204946	COMPLETED	\N	11.66	338
+334	C0012	1	1	5	\N	2026-06-30 10:58:02.490576	0.745	\N	\N	3	2026-06-30 10:53:02.13917	COMPLETED	\N	11.18	334
+340	C0012	1	2	6	\N	2026-06-30 10:58:02.512887	1.31	\N	\N	3	2026-06-30 10:53:12.189355	COMPLETED	\N	19.65	340
+335	CP_001	1	1	7	\N	2026-06-30 10:58:05.562326	1.113	\N	\N	3	2026-06-30 10:53:05.16671	COMPLETED	\N	16.70	335
+342	CP_001	1	2	8	\N	2026-06-30 10:58:05.583566	1.198	\N	\N	3	2026-06-30 10:53:15.221095	COMPLETED	\N	17.97	342
+337	CHARGER_007	1	1	9	\N	2026-06-30 10:58:08.56973	0.947	\N	\N	3	2026-06-30 10:53:08.163719	COMPLETED	\N	14.21	337
+344	CHARGER_007	1	2	10	\N	2026-06-30 10:58:08.590558	0.746	\N	\N	3	2026-06-30 10:53:18.205176	COMPLETED	\N	11.19	344
+339	CHARGER_006	1	1	11	\N	2026-06-30 10:58:11.572586	1.091	\N	\N	1	2026-06-30 10:53:11.16201	COMPLETED	\N	16.37	339
+346	CHARGER_006	1	2	12	\N	2026-06-30 10:58:11.597855	0.927	\N	\N	1	2026-06-30 10:53:21.202769	COMPLETED	\N	13.91	346
+341	CHARGER_005	1	1	13	\N	2026-06-30 10:58:14.506124	0.982	\N	\N	3	2026-06-30 10:53:14.145057	COMPLETED	\N	14.73	341
+348	CHARGER_005	1	2	14	\N	2026-06-30 10:58:14.526523	0.788	\N	\N	3	2026-06-30 10:53:24.191341	COMPLETED	\N	11.82	348
+343	CHARGER_004	1	1	15	\N	2026-06-30 10:58:17.527877	0.996	\N	\N	1	2026-06-30 10:53:17.157499	COMPLETED	\N	14.94	343
+349	CHARGER_004	1	2	16	\N	2026-06-30 10:58:17.551689	1.122	\N	\N	1	2026-06-30 10:53:27.193787	COMPLETED	\N	16.83	349
+345	CHARGER_003	1	1	17	\N	2026-06-30 10:58:20.554974	1.087	\N	\N	3	2026-06-30 10:53:20.171197	COMPLETED	\N	16.31	345
+350	CHARGER_003	1	2	18	\N	2026-06-30 10:58:20.575666	1	\N	\N	3	2026-06-30 10:53:30.223185	COMPLETED	\N	15.00	350
+347	adasd	1	1	19	\N	2026-06-30 10:58:23.548006	1.088	\N	\N	1	2026-06-30 10:53:23.148929	COMPLETED	\N	16.32	347
+351	adasd	1	2	20	\N	2026-06-30 10:58:23.571043	0.979	\N	\N	1	2026-06-30 10:53:33.184041	COMPLETED	\N	14.69	351
+352	adasd	1	1	1	\N	2026-06-30 11:04:06.752405	0.884	\N	\N	1	2026-06-30 10:59:06.36117	COMPLETED	\N	13.26	352
+356	adasd	1	2	2	\N	2026-06-30 11:04:06.772659	0.899	\N	\N	1	2026-06-30 10:59:16.402201	COMPLETED	\N	13.49	356
+353	CHARGER_003	1	1	3	\N	2026-06-30 11:04:09.484685	1.183	\N	\N	3	2026-06-30 10:59:09.091143	COMPLETED	\N	17.75	353
+358	CHARGER_003	1	2	4	\N	2026-06-30 11:04:09.502175	1.233	\N	\N	3	2026-06-30 10:59:19.127221	COMPLETED	\N	18.50	358
+354	CHARGER_004	1	1	5	\N	2026-06-30 11:04:12.482077	0.885	\N	\N	1	2026-06-30 10:59:12.075339	COMPLETED	\N	13.28	354
+360	CHARGER_004	1	2	6	\N	2026-06-30 11:04:12.498973	1.042	\N	\N	1	2026-06-30 10:59:22.11266	COMPLETED	\N	15.63	360
+355	CHARGER_005	1	1	7	\N	2026-06-30 11:04:15.54421	0.951	\N	\N	3	2026-06-30 10:59:15.109905	COMPLETED	\N	14.27	355
+362	CHARGER_005	1	2	8	\N	2026-06-30 11:04:15.585153	1.089	\N	\N	3	2026-06-30 10:59:25.160454	COMPLETED	\N	16.34	362
+357	CHARGER_006	1	1	9	\N	2026-06-30 11:04:18.477329	0.915	\N	\N	1	2026-06-30 10:59:18.073587	COMPLETED	\N	13.73	357
+364	CHARGER_006	1	2	10	\N	2026-06-30 11:04:18.497196	1.299	\N	\N	1	2026-06-30 10:59:28.12115	COMPLETED	\N	19.49	364
+359	CHARGER_007	1	1	11	\N	2026-06-30 11:04:21.446179	1.049	\N	\N	3	2026-06-30 10:59:21.070388	COMPLETED	\N	15.74	359
+366	CHARGER_007	1	2	12	\N	2026-06-30 11:04:21.463827	1.002	\N	\N	3	2026-06-30 10:59:31.10629	COMPLETED	\N	15.03	366
+361	CP_001	1	1	13	\N	2026-06-30 11:04:24.483888	1.09	\N	\N	3	2026-06-30 10:59:24.091053	COMPLETED	\N	16.35	361
+368	CP_001	1	2	14	\N	2026-06-30 11:04:24.505957	0.951	\N	\N	3	2026-06-30 10:59:34.146945	COMPLETED	\N	14.27	368
+363	C0012	1	1	15	\N	2026-06-30 11:04:27.428983	0.976	\N	\N	3	2026-06-30 10:59:27.06405	COMPLETED	\N	14.64	363
+369	C0012	1	2	16	\N	2026-06-30 11:04:27.445838	0.998	\N	\N	3	2026-06-30 10:59:37.105289	COMPLETED	\N	14.97	369
+365	CHARGER_01	1	1	17	\N	2026-06-30 11:04:30.43923	0.831	\N	\N	1	2026-06-30 10:59:30.085053	COMPLETED	\N	12.47	365
+370	CHARGER_01	1	2	18	\N	2026-06-30 11:04:30.461039	1.127	\N	\N	1	2026-06-30 10:59:40.123229	COMPLETED	\N	16.91	370
+367	CP_TEST_LOCATION	1	1	19	\N	2026-06-30 11:04:33.457421	0.881	\N	\N	1	2026-06-30 10:59:33.067503	COMPLETED	\N	13.22	367
+371	CP_TEST_LOCATION	1	2	20	\N	2026-06-30 11:04:33.476082	1.121	\N	\N	1	2026-06-30 10:59:43.115784	COMPLETED	\N	16.82	371
+372	CHARGER_01	1	1	1	\N	2026-06-30 11:27:03.154169	1.111	\N	\N	1	2026-06-30 11:22:02.682472	COMPLETED	\N	16.67	372
+376	CHARGER_01	1	2	2	\N	2026-06-30 11:27:03.195544	1.085	\N	\N	1	2026-06-30 11:22:12.760944	COMPLETED	\N	16.28	376
+373	CP_TEST_LOCATION	1	1	3	\N	2026-06-30 11:27:05.374951	0.59	\N	\N	1	2026-06-30 11:22:04.943217	COMPLETED	\N	8.85	373
+378	CP_TEST_LOCATION	1	2	4	\N	2026-06-30 11:27:05.404115	0.811	\N	\N	1	2026-06-30 11:22:14.980568	COMPLETED	\N	12.17	378
+374	adasd	1	1	5	\N	2026-06-30 11:27:08.372358	0.924	\N	\N	1	2026-06-30 11:22:07.949681	COMPLETED	\N	13.86	374
+692	CP_TEST_LOCATION	1	1	1	\N	2026-07-01 10:47:45.284343	1.026	\N	\N	1	2026-07-01 10:42:44.385118	COMPLETED	\N	15.39	692
+380	adasd	1	2	6	\N	2026-06-30 11:27:08.396001	0.758	\N	\N	1	2026-06-30 11:22:17.991751	COMPLETED	\N	11.37	380
+375	CHARGER_003	1	1	7	\N	2026-06-30 11:27:11.385187	1.272	\N	\N	3	2026-06-30 11:22:10.941731	COMPLETED	\N	19.08	375
+382	CHARGER_003	1	2	8	\N	2026-06-30 11:27:11.408431	1.053	\N	\N	3	2026-06-30 11:22:20.991396	COMPLETED	\N	15.80	382
+377	CHARGER_004	1	1	9	\N	2026-06-30 11:27:14.384875	1.13	\N	\N	1	2026-06-30 11:22:13.953783	COMPLETED	\N	16.95	377
+384	CHARGER_004	1	2	10	\N	2026-06-30 11:27:14.415816	1.027	\N	\N	1	2026-06-30 11:22:23.994369	COMPLETED	\N	15.41	384
+379	CHARGER_005	1	1	11	\N	2026-06-30 11:27:17.347938	1.134	\N	\N	3	2026-06-30 11:22:16.94004	COMPLETED	\N	17.01	379
+386	CHARGER_005	1	2	12	\N	2026-06-30 11:27:17.378465	1.098	\N	\N	3	2026-06-30 11:22:26.981988	COMPLETED	\N	16.47	386
+381	CHARGER_006	1	1	13	\N	2026-06-30 11:27:20.392872	1.03	\N	\N	1	2026-06-30 11:22:19.946947	COMPLETED	\N	15.45	381
+388	CHARGER_006	1	2	14	\N	2026-06-30 11:27:20.418963	0.974	\N	\N	1	2026-06-30 11:22:29.992748	COMPLETED	\N	14.61	388
+383	CHARGER_007	1	1	15	\N	2026-06-30 11:27:23.346347	0.778	\N	\N	3	2026-06-30 11:22:22.951153	COMPLETED	\N	11.67	383
+389	CHARGER_007	1	2	16	\N	2026-06-30 11:27:23.377892	1.142	\N	\N	3	2026-06-30 11:22:32.99796	COMPLETED	\N	17.13	389
+385	CP_001	1	1	17	\N	2026-06-30 11:27:26.360814	1.012	\N	\N	3	2026-06-30 11:22:25.938026	COMPLETED	\N	15.18	385
+390	CP_001	1	2	18	\N	2026-06-30 11:27:26.396562	0.954	\N	\N	3	2026-06-30 11:22:35.986782	COMPLETED	\N	14.31	390
+387	C0012	1	1	19	\N	2026-06-30 11:27:29.371924	1.09	\N	\N	3	2026-06-30 11:22:28.943046	COMPLETED	\N	16.35	387
+391	C0012	1	2	20	\N	2026-06-30 11:27:29.404386	1.17	\N	\N	3	2026-06-30 11:22:38.987381	COMPLETED	\N	17.55	391
+392	adasd	1	1	1	\N	2026-06-30 11:39:03.403775	0.967	\N	\N	1	2026-06-30 11:34:03.027333	COMPLETED	\N	14.51	392
+396	adasd	1	2	2	\N	2026-06-30 11:39:03.442596	1.096	\N	\N	1	2026-06-30 11:34:13.081136	COMPLETED	\N	16.44	396
+393	CHARGER_003	1	1	3	\N	2026-06-30 11:39:06.086632	0.958	\N	\N	3	2026-06-30 11:34:05.671453	COMPLETED	\N	14.37	393
+398	CHARGER_003	1	2	4	\N	2026-06-30 11:39:06.113814	0.93	\N	\N	3	2026-06-30 11:34:15.712187	COMPLETED	\N	13.95	398
+394	CHARGER_004	1	1	5	\N	2026-06-30 11:39:09.07791	1.299	\N	\N	1	2026-06-30 11:34:08.674924	COMPLETED	\N	19.49	394
+400	CHARGER_004	1	2	6	\N	2026-06-30 11:39:09.102013	0.916	\N	\N	1	2026-06-30 11:34:18.724182	COMPLETED	\N	13.74	400
+395	CHARGER_005	1	1	7	\N	2026-06-30 11:39:12.039902	1.2	\N	\N	3	2026-06-30 11:34:11.657785	COMPLETED	\N	18.00	395
+402	CHARGER_005	1	2	8	\N	2026-06-30 11:39:12.069573	0.951	\N	\N	3	2026-06-30 11:34:21.692287	COMPLETED	\N	14.27	402
+397	CHARGER_006	1	1	9	\N	2026-06-30 11:39:15.098076	0.754	\N	\N	1	2026-06-30 11:34:14.702213	COMPLETED	\N	11.31	397
+404	CHARGER_006	1	2	10	\N	2026-06-30 11:39:15.120344	0.938	\N	\N	1	2026-06-30 11:34:24.754465	COMPLETED	\N	14.07	404
+399	CHARGER_007	1	1	11	\N	2026-06-30 11:39:18.085534	1.042	\N	\N	3	2026-06-30 11:34:17.674124	COMPLETED	\N	15.63	399
+406	CHARGER_007	1	2	12	\N	2026-06-30 11:39:18.105912	1.148	\N	\N	3	2026-06-30 11:34:27.707457	COMPLETED	\N	17.22	406
+401	CP_001	1	1	13	\N	2026-06-30 11:39:21.101299	1.189	\N	\N	3	2026-06-30 11:34:20.698759	COMPLETED	\N	17.84	401
+408	CP_001	1	2	14	\N	2026-06-30 11:39:21.124104	1.219	\N	\N	3	2026-06-30 11:34:30.758035	COMPLETED	\N	18.29	408
+403	C0012	1	1	15	\N	2026-06-30 11:39:24.038385	1.273	\N	\N	3	2026-06-30 11:34:23.649935	COMPLETED	\N	19.10	403
+409	C0012	1	2	16	\N	2026-06-30 11:39:24.060839	1.03	\N	\N	3	2026-06-30 11:34:33.692581	COMPLETED	\N	15.45	409
+405	CHARGER_01	1	1	17	\N	2026-06-30 11:39:27.126973	0.952	\N	\N	1	2026-06-30 11:34:26.692034	COMPLETED	\N	14.28	405
+410	CHARGER_01	1	2	18	\N	2026-06-30 11:39:27.164291	1.022	\N	\N	1	2026-06-30 11:34:36.752567	COMPLETED	\N	15.33	410
+407	CP_TEST_LOCATION	1	1	19	\N	2026-06-30 11:39:30.013404	1.07	\N	\N	1	2026-06-30 11:34:29.666948	COMPLETED	\N	16.05	407
+411	CP_TEST_LOCATION	1	2	20	\N	2026-06-30 11:39:30.036271	0.935	\N	\N	1	2026-06-30 11:34:39.701195	COMPLETED	\N	14.03	411
+412	CHARGER_003	1	1	1	\N	2026-06-30 11:52:38.738839	0.884	\N	\N	3	2026-06-30 11:47:38.335797	COMPLETED	\N	13.26	412
+416	CHARGER_003	1	2	2	\N	2026-06-30 11:52:38.772667	0.75	\N	\N	3	2026-06-30 11:47:48.375529	COMPLETED	\N	11.25	416
+413	CHARGER_004	1	1	3	\N	2026-06-30 11:52:41.466573	0.842	\N	\N	1	2026-06-30 11:47:41.105695	COMPLETED	\N	12.63	413
+418	CHARGER_004	1	2	4	\N	2026-06-30 11:52:41.496336	0.98	\N	\N	1	2026-06-30 11:47:51.140865	COMPLETED	\N	14.70	418
+414	CHARGER_005	1	1	5	\N	2026-06-30 11:52:44.499442	0.903	\N	\N	3	2026-06-30 11:47:44.126586	COMPLETED	\N	13.55	414
+420	CHARGER_005	1	2	6	\N	2026-06-30 11:52:44.5233	1.122	\N	\N	3	2026-06-30 11:47:54.171733	COMPLETED	\N	16.83	420
+415	CHARGER_006	1	1	7	\N	2026-06-30 11:52:47.506672	1.328	\N	\N	1	2026-06-30 11:47:47.112738	COMPLETED	\N	19.92	415
+422	CHARGER_006	1	2	8	\N	2026-06-30 11:52:47.528622	0.723	\N	\N	1	2026-06-30 11:47:57.145527	COMPLETED	\N	10.85	422
+417	CHARGER_007	1	1	9	\N	2026-06-30 11:52:50.45294	0.772	\N	\N	3	2026-06-30 11:47:50.093826	COMPLETED	\N	11.58	417
+424	CHARGER_007	1	2	10	\N	2026-06-30 11:52:50.475693	1.24	\N	\N	3	2026-06-30 11:48:00.126435	COMPLETED	\N	18.60	424
+419	CP_001	1	1	11	\N	2026-06-30 11:52:53.469206	0.952	\N	\N	3	2026-06-30 11:47:53.095268	COMPLETED	\N	14.28	419
+426	CP_001	1	2	12	\N	2026-06-30 11:52:53.497607	1.202	\N	\N	3	2026-06-30 11:48:03.133792	COMPLETED	\N	18.03	426
+421	C0012	1	1	13	\N	2026-06-30 11:52:56.463665	1.067	\N	\N	3	2026-06-30 11:47:56.08765	COMPLETED	\N	16.01	421
+428	C0012	1	2	14	\N	2026-06-30 11:52:56.487393	1.064	\N	\N	3	2026-06-30 11:48:06.124865	COMPLETED	\N	15.96	428
+423	CHARGER_01	1	1	15	\N	2026-06-30 11:52:59.561254	0.934	\N	\N	1	2026-06-30 11:47:59.090692	COMPLETED	\N	14.01	423
+429	CHARGER_01	1	2	16	\N	2026-06-30 11:52:59.585573	1.003	\N	\N	1	2026-06-30 11:48:09.117759	COMPLETED	\N	15.05	429
+425	CP_TEST_LOCATION	1	1	17	\N	2026-06-30 11:53:02.560065	0.888	\N	\N	1	2026-06-30 11:48:02.109719	COMPLETED	\N	13.32	425
+430	CP_TEST_LOCATION	1	2	18	\N	2026-06-30 11:53:02.579329	1.314	\N	\N	1	2026-06-30 11:48:12.152347	COMPLETED	\N	19.71	430
+427	adasd	1	1	19	\N	2026-06-30 11:53:05.4361	0.87	\N	\N	1	2026-06-30 11:48:05.092306	COMPLETED	\N	13.05	427
+431	adasd	1	2	20	\N	2026-06-30 11:53:05.46256	1.102	\N	\N	1	2026-06-30 11:48:15.131813	COMPLETED	\N	16.53	431
+432	CHARGER_003	1	1	1	\N	2026-06-30 12:01:32.315155	0.954	\N	\N	3	2026-06-30 11:56:31.886308	COMPLETED	\N	14.31	432
+710	C0012	1	2	18	\N	2026-07-01 10:48:08.660933	0.658	\N	\N	3	2026-07-01 10:43:18.093262	COMPLETED	\N	9.87	710
+436	CHARGER_003	1	2	2	\N	2026-06-30 12:01:32.349084	1.057	\N	\N	3	2026-06-30 11:56:41.930084	COMPLETED	\N	15.86	436
+433	CHARGER_004	1	1	3	\N	2026-06-30 12:01:34.996285	1.158	\N	\N	1	2026-06-30 11:56:34.578038	COMPLETED	\N	17.37	433
+438	CHARGER_004	1	2	4	\N	2026-06-30 12:01:35.016573	0.864	\N	\N	1	2026-06-30 11:56:44.626005	COMPLETED	\N	12.96	438
+434	CHARGER_005	1	1	5	\N	2026-06-30 12:01:37.962132	0.982	\N	\N	3	2026-06-30 11:56:37.5394	COMPLETED	\N	14.73	434
+440	CHARGER_005	1	2	6	\N	2026-06-30 12:01:37.982819	0.944	\N	\N	3	2026-06-30 11:56:47.589172	COMPLETED	\N	14.16	440
+435	CHARGER_006	1	1	7	\N	2026-06-30 12:01:40.984746	1.357	\N	\N	1	2026-06-30 11:56:40.539092	COMPLETED	\N	20.36	435
+442	CHARGER_006	1	2	8	\N	2026-06-30 12:01:41.013022	0.918	\N	\N	1	2026-06-30 11:56:50.587483	COMPLETED	\N	13.77	442
+437	CHARGER_007	1	1	9	\N	2026-06-30 12:01:43.943957	0.952	\N	\N	3	2026-06-30 11:56:43.553098	COMPLETED	\N	14.28	437
+444	CHARGER_007	1	2	10	\N	2026-06-30 12:01:43.962645	1.134	\N	\N	3	2026-06-30 11:56:53.605805	COMPLETED	\N	17.01	444
+439	CP_001	1	1	11	\N	2026-06-30 12:01:46.95687	0.777	\N	\N	3	2026-06-30 11:56:46.548989	COMPLETED	\N	11.66	439
+446	CP_001	1	2	12	\N	2026-06-30 12:01:46.977831	1.068	\N	\N	3	2026-06-30 11:56:56.588564	COMPLETED	\N	16.02	446
+441	C0012	1	1	13	\N	2026-06-30 12:01:49.929773	0.993	\N	\N	3	2026-06-30 11:56:49.528321	COMPLETED	\N	14.90	441
+448	C0012	1	2	14	\N	2026-06-30 12:01:49.951458	0.736	\N	\N	3	2026-06-30 11:56:59.569268	COMPLETED	\N	11.04	448
+443	CHARGER_01	1	1	15	\N	2026-06-30 12:01:52.944147	0.945	\N	\N	1	2026-06-30 11:56:52.530367	COMPLETED	\N	14.18	443
+449	CHARGER_01	1	2	16	\N	2026-06-30 12:01:52.971417	1.14	\N	\N	1	2026-06-30 11:57:02.569025	COMPLETED	\N	17.10	449
+445	CP_TEST_LOCATION	1	1	17	\N	2026-06-30 12:01:55.907113	1.056	\N	\N	1	2026-06-30 11:56:55.527006	COMPLETED	\N	15.84	445
+450	CP_TEST_LOCATION	1	2	18	\N	2026-06-30 12:01:55.935039	1.115	\N	\N	1	2026-06-30 11:57:05.567102	COMPLETED	\N	16.73	450
+447	adasd	1	1	19	\N	2026-06-30 12:01:58.895466	1.128	\N	\N	1	2026-06-30 11:56:58.547856	COMPLETED	\N	16.92	447
+451	adasd	1	2	20	\N	2026-06-30 12:01:58.920676	0.756	\N	\N	1	2026-06-30 11:57:08.581478	COMPLETED	\N	11.34	451
+452	CP_TEST_LOCATION	1	1	1	\N	2026-06-30 12:38:13.226448	1.347	\N	\N	1	2026-06-30 12:33:12.56671	COMPLETED	\N	20.21	452
+456	CP_TEST_LOCATION	1	2	2	\N	2026-06-30 12:38:13.295829	1.101	\N	\N	1	2026-06-30 12:33:22.77447	COMPLETED	\N	16.52	456
+453	CHARGER_01	1	1	3	\N	2026-06-30 12:38:15.586184	1.124	\N	\N	1	2026-06-30 12:33:15.078438	COMPLETED	\N	16.86	453
+458	CHARGER_01	1	2	4	\N	2026-06-30 12:38:15.618259	1.085	\N	\N	1	2026-06-30 12:33:25.140246	COMPLETED	\N	16.28	458
+454	C0012	1	1	5	\N	2026-06-30 12:38:18.61153	1.012	\N	\N	3	2026-06-30 12:33:18.06823	COMPLETED	\N	15.18	454
+460	C0012	1	2	6	\N	2026-06-30 12:38:18.643075	1.082	\N	\N	3	2026-06-30 12:33:28.135906	COMPLETED	\N	16.23	460
+455	CP_001	1	1	7	\N	2026-06-30 12:38:21.537021	0.974	\N	\N	3	2026-06-30 12:33:21.06972	COMPLETED	\N	14.61	455
+462	CP_001	1	2	8	\N	2026-06-30 12:38:21.568839	1.113	\N	\N	3	2026-06-30 12:33:31.139421	COMPLETED	\N	16.70	462
+457	CHARGER_007	1	1	9	\N	2026-06-30 12:38:24.541624	1.132	\N	\N	3	2026-06-30 12:33:24.069492	COMPLETED	\N	16.98	457
+464	CHARGER_007	1	2	10	\N	2026-06-30 12:38:24.571867	1.169	\N	\N	3	2026-06-30 12:33:34.120904	COMPLETED	\N	17.54	464
+459	CHARGER_006	1	1	11	\N	2026-06-30 12:38:27.55983	0.977	\N	\N	1	2026-06-30 12:33:27.061312	COMPLETED	\N	14.66	459
+466	CHARGER_006	1	2	12	\N	2026-06-30 12:38:27.587537	0.881	\N	\N	1	2026-06-30 12:33:37.116971	COMPLETED	\N	13.22	466
+461	CHARGER_005	1	1	13	\N	2026-06-30 12:38:30.559617	1.308	\N	\N	3	2026-06-30 12:33:30.063207	COMPLETED	\N	19.62	461
+468	CHARGER_005	1	2	14	\N	2026-06-30 12:38:30.588208	1.106	\N	\N	3	2026-06-30 12:33:40.128698	COMPLETED	\N	16.59	468
+463	CHARGER_004	1	1	15	\N	2026-06-30 12:38:33.559514	1.017	\N	\N	1	2026-06-30 12:33:33.068721	COMPLETED	\N	15.26	463
+469	CHARGER_004	1	2	16	\N	2026-06-30 12:38:33.592095	0.879	\N	\N	1	2026-06-30 12:33:43.132341	COMPLETED	\N	13.19	469
+465	CHARGER_003	1	1	17	\N	2026-06-30 12:38:36.573743	0.794	\N	\N	3	2026-06-30 12:33:36.048684	COMPLETED	\N	11.91	465
+470	CHARGER_003	1	2	18	\N	2026-06-30 12:38:36.606787	0.867	\N	\N	3	2026-06-30 12:33:46.115394	COMPLETED	\N	13.01	470
+467	adasd	1	1	19	\N	2026-06-30 12:38:39.543378	0.979	\N	\N	1	2026-06-30 12:33:39.06391	COMPLETED	\N	14.69	467
+471	adasd	1	2	20	\N	2026-06-30 12:38:39.586918	1.059	\N	\N	1	2026-06-30 12:33:49.128548	COMPLETED	\N	15.89	471
+712	CHARGER_003	1	1	1	\N	2026-07-01 11:59:55.870881	1.214	\N	\N	3	2026-07-01 11:54:55.301101	COMPLETED	\N	18.21	712
+713	adasd	1	1	3	\N	2026-07-01 11:59:58.156543	0.969	\N	\N	1	2026-07-01 11:54:57.649693	COMPLETED	\N	14.54	713
+718	adasd	1	2	4	\N	2026-07-01 11:59:58.177925	0.884	\N	\N	1	2026-07-01 11:55:07.739764	COMPLETED	\N	13.26	718
+714	CP_TEST_LOCATION	1	1	5	\N	2026-07-01 12:00:01.087017	1.385	\N	\N	1	2026-07-01 11:55:00.608491	COMPLETED	\N	20.78	714
+720	CP_TEST_LOCATION	1	2	6	\N	2026-07-01 12:00:01.112794	1.006	\N	\N	1	2026-07-01 11:55:10.670742	COMPLETED	\N	15.09	720
+715	CHARGER_01	1	1	7	\N	2026-07-01 12:00:04.099932	1.086	\N	\N	1	2026-07-01 11:55:03.601304	COMPLETED	\N	16.29	715
+722	CHARGER_01	1	2	8	\N	2026-07-01 12:00:04.130018	1.129	\N	\N	1	2026-07-01 11:55:13.685869	COMPLETED	\N	16.94	722
+717	C0012	1	1	9	\N	2026-07-01 12:00:07.079252	0.975	\N	\N	3	2026-07-01 11:55:06.619322	COMPLETED	\N	14.63	717
+719	CP_001	1	1	11	\N	2026-07-01 12:00:10.144205	1.004	\N	\N	3	2026-07-01 11:55:09.616508	COMPLETED	\N	15.06	719
+726	CP_001	1	2	12	\N	2026-07-01 12:00:10.165959	0.79	\N	\N	3	2026-07-01 11:55:19.705527	COMPLETED	\N	11.85	726
+721	CHARGER_007	1	1	13	\N	2026-07-01 12:00:13.190185	1.004	\N	\N	3	2026-07-01 11:55:12.605534	COMPLETED	\N	15.06	721
+728	CHARGER_007	1	2	14	\N	2026-07-01 12:00:13.214332	0.972	\N	\N	3	2026-07-01 11:55:22.6702	COMPLETED	\N	14.58	728
+723	CHARGER_006	1	1	15	\N	2026-07-01 12:00:16.071421	1.052	\N	\N	1	2026-07-01 11:55:15.603198	COMPLETED	\N	15.78	723
+725	CHARGER_005	1	1	17	\N	2026-07-01 12:00:19.04185	0.963	\N	\N	3	2026-07-01 11:55:18.579083	COMPLETED	\N	14.45	725
+730	CHARGER_005	1	2	18	\N	2026-07-01 12:00:19.06038	1.029	\N	\N	3	2026-07-01 11:55:28.63099	COMPLETED	\N	15.44	730
+727	CHARGER_004	1	1	19	\N	2026-07-01 12:00:22.074772	1.295	\N	\N	1	2026-07-01 11:55:21.598617	COMPLETED	\N	19.43	727
+731	CHARGER_004	1	2	20	\N	2026-07-01 12:00:22.089711	1.035	\N	\N	1	2026-07-01 11:55:31.651369	COMPLETED	\N	15.53	731
+716	CHARGER_003	1	2	2	\N	2026-07-01 11:59:55.90461	0.893	\N	\N	3	2026-07-01 11:55:05.442277	COMPLETED	\N	13.40	716
+724	C0012	1	2	10	\N	2026-07-01 12:00:07.111051	1.129	\N	\N	3	2026-07-01 11:55:16.666872	COMPLETED	\N	16.94	724
+729	CHARGER_006	1	2	16	\N	2026-07-01 12:00:16.0945	1.046	\N	\N	1	2026-07-01 11:55:25.654002	COMPLETED	\N	15.69	729
+752	CHARGER_006	1	1	9	\N	2026-07-03 05:01:14.771163	1.061	\N	\N	1	2026-07-03 04:56:13.835334	COMPLETED	\N	15.92	752
+903	CHARGER_003	1	2	20	\N	2026-07-03 11:48:21.280835	1.208	\N	\N	3	2026-07-03 11:43:30.806326	COMPLETED	\N	18.12	903
+756	CHARGER_006	1	2	10	\N	2026-07-03 05:01:14.817034	0.832	\N	\N	1	2026-07-03 04:56:24.205293	COMPLETED	\N	12.48	756
+892	CHARGER_01	1	2	6	\N	2026-07-03 11:48:00.23505	0.816	\N	\N	1	2026-07-03 11:43:09.808929	COMPLETED	\N	12.24	892
+753	CHARGER_007	1	1	11	\N	2026-07-03 05:01:16.013684	1.299	\N	\N	3	2026-07-03 04:56:15.355865	COMPLETED	\N	19.49	753
+758	CHARGER_007	1	2	12	\N	2026-07-03 05:01:16.058717	0.934	\N	\N	3	2026-07-03 04:56:25.434865	COMPLETED	\N	14.01	758
+894	C0012	1	2	8	\N	2026-07-03 11:48:03.33665	0.916	\N	\N	3	2026-07-03 11:43:12.833297	COMPLETED	\N	13.74	894
+754	CP_001	1	1	13	\N	2026-07-03 05:01:18.909558	1.096	\N	\N	3	2026-07-03 04:56:18.319336	COMPLETED	\N	16.44	754
+760	CP_001	1	2	14	\N	2026-07-03 05:01:18.943407	0.785	\N	\N	3	2026-07-03 04:56:28.391258	COMPLETED	\N	11.78	760
+896	CP_001	1	2	10	\N	2026-07-03 11:48:06.283026	1.11	\N	\N	3	2026-07-03 11:43:15.819759	COMPLETED	\N	16.65	896
+755	C0012	1	1	15	\N	2026-07-03 05:01:21.922463	1.035	\N	\N	3	2026-07-03 04:56:21.296955	COMPLETED	\N	15.53	755
+761	C0012	1	2	16	\N	2026-07-03 05:01:21.956615	1.368	\N	\N	3	2026-07-03 04:56:31.378586	COMPLETED	\N	20.52	761
+891	CHARGER_007	1	1	11	\N	2026-07-03 11:48:09.195031	0.98	\N	\N	3	2026-07-03 11:43:08.717512	COMPLETED	\N	14.70	891
+757	CHARGER_01	1	1	17	\N	2026-07-03 05:01:24.976219	1.213	\N	\N	1	2026-07-03 04:56:24.330245	COMPLETED	\N	18.20	757
+762	CHARGER_01	1	2	18	\N	2026-07-03 05:01:25.040169	0.905	\N	\N	1	2026-07-03 04:56:34.408806	COMPLETED	\N	13.58	762
+898	CHARGER_007	1	2	12	\N	2026-07-03 11:48:09.215795	1.217	\N	\N	3	2026-07-03 11:43:18.781913	COMPLETED	\N	18.26	898
+759	CP_TEST_LOCATION	1	1	19	\N	2026-07-03 05:01:28.165455	0.893	\N	\N	1	2026-07-03 04:56:27.398	COMPLETED	\N	13.40	759
+763	CP_TEST_LOCATION	1	2	20	\N	2026-07-03 05:01:28.222864	0.921	\N	\N	1	2026-07-03 04:56:37.528348	COMPLETED	\N	13.82	763
+824	CHARGER_004	1	1	1	\N	2026-07-03 09:55:05.72886	1.19	\N	\N	1	2026-07-03 09:50:05.185114	COMPLETED	\N	17.85	824
+893	CHARGER_006	1	1	13	\N	2026-07-03 11:48:12.313321	0.832	\N	\N	1	2026-07-03 11:43:11.717765	COMPLETED	\N	12.48	893
+890	CP_TEST_LOCATION	1	2	4	\N	2026-07-03 11:47:57.232905	0.897	\N	\N	1	2026-07-03 11:43:06.762851	COMPLETED	\N	13.46	890
+900	CHARGER_006	1	2	14	\N	2026-07-03 11:48:12.333465	0.868	\N	\N	1	2026-07-03 11:43:21.783948	COMPLETED	\N	13.02	900
+895	CHARGER_005	1	1	15	\N	2026-07-03 11:48:15.175816	0.841	\N	\N	3	2026-07-03 11:43:14.71763	COMPLETED	\N	12.62	895
+901	CHARGER_005	1	2	16	\N	2026-07-03 11:48:15.196364	1.057	\N	\N	3	2026-07-03 11:43:24.774912	COMPLETED	\N	15.86	901
+897	CHARGER_004	1	1	17	\N	2026-07-03 11:48:18.160335	0.948	\N	\N	1	2026-07-03 11:43:17.699675	COMPLETED	\N	14.22	897
+902	CHARGER_004	1	2	18	\N	2026-07-03 11:48:18.181991	1.138	\N	\N	1	2026-07-03 11:43:27.747816	COMPLETED	\N	17.07	902
+899	CHARGER_003	1	1	19	\N	2026-07-03 11:48:21.240309	1.225	\N	\N	3	2026-07-03 11:43:20.724363	COMPLETED	\N	18.38	899
+904	CHARGER_005	1	1	1	\N	2026-07-03 11:58:13.97542	1.015	\N	\N	3	2026-07-03 11:53:13.398891	COMPLETED	\N	15.23	904
+913	C0012	1	1	13	\N	2026-07-03 11:58:30.395143	1.02	\N	\N	3	2026-07-03 11:53:29.943852	COMPLETED	\N	15.30	913
+912	CHARGER_003	1	2	6	\N	2026-07-03 11:58:18.433335	1.207	\N	\N	3	2026-07-03 11:53:28.006367	COMPLETED	\N	18.11	912
+922	CHARGER_007	1	2	18	\N	2026-07-03 11:58:36.42528	1.015	\N	\N	3	2026-07-03 11:53:45.996666	COMPLETED	\N	15.23	922
+914	adasd	1	2	8	\N	2026-07-03 11:58:21.484875	1.016	\N	\N	1	2026-07-03 11:53:31.019509	COMPLETED	\N	15.24	914
+909	CP_TEST_LOCATION	1	1	9	\N	2026-07-03 11:58:24.47269	0.949	\N	\N	1	2026-07-03 11:53:23.963596	COMPLETED	\N	14.24	909
+920	C0012	1	2	14	\N	2026-07-03 11:58:30.424314	0.89	\N	\N	3	2026-07-03 11:53:40.00326	COMPLETED	\N	13.35	920
+916	CP_TEST_LOCATION	1	2	10	\N	2026-07-03 11:58:24.500154	0.897	\N	\N	1	2026-07-03 11:53:34.036985	COMPLETED	\N	13.46	916
+918	CHARGER_01	1	2	12	\N	2026-07-03 11:58:27.452335	1.126	\N	\N	1	2026-07-03 11:53:37.014449	COMPLETED	\N	16.89	918
+915	CP_001	1	1	15	\N	2026-07-03 11:58:33.396176	1.161	\N	\N	3	2026-07-03 11:53:32.938969	COMPLETED	\N	17.42	915
+919	CHARGER_006	1	1	19	\N	2026-07-03 11:58:39.426537	1.073	\N	\N	1	2026-07-03 11:53:38.949485	COMPLETED	\N	16.10	919
+921	CP_001	1	2	16	\N	2026-07-03 11:58:33.425017	0.832	\N	\N	3	2026-07-03 11:53:43.00021	COMPLETED	\N	12.48	921
+917	CHARGER_007	1	1	17	\N	2026-07-03 11:58:36.396595	1.137	\N	\N	3	2026-07-03 11:53:35.934644	COMPLETED	\N	17.06	917
+923	CHARGER_006	1	2	20	\N	2026-07-03 11:58:39.516019	0.77	\N	\N	1	2026-07-03 11:53:49.00429	COMPLETED	\N	11.55	923
+924	CP_TEST_LOCATION	1	1	3	\N	2026-07-06 08:23:49.198739	1.123	\N	\N	1	2026-07-06 08:18:47.206781	COMPLETED	\N	16.85	924
+930	CP_TEST_LOCATION	1	2	4	\N	2026-07-06 08:23:49.298522	1.088	\N	\N	1	2026-07-06 08:18:58.023217	COMPLETED	\N	16.32	930
+929	CHARGER_007	1	1	11	\N	2026-07-06 08:23:59.148782	0.928	\N	\N	3	2026-07-06 08:18:57.917365	COMPLETED	\N	13.92	929
+938	CHARGER_007	1	2	12	\N	2026-07-06 08:23:59.180577	0.926	\N	\N	3	2026-07-06 08:19:08.12927	COMPLETED	\N	13.89	938
+940	CHARGER_006	1	2	14	\N	2026-07-06 08:24:02.01485	1.083	\N	\N	1	2026-07-06 08:19:11.003221	COMPLETED	\N	16.25	940
+941	CHARGER_005	1	2	16	\N	2026-07-06 08:24:05.103497	1.164	\N	\N	3	2026-07-06 08:19:14.099218	COMPLETED	\N	17.46	941
+937	CHARGER_004	1	1	17	\N	2026-07-06 08:24:08.05191	0.998	\N	\N	1	2026-07-06 08:19:06.92473	COMPLETED	\N	14.97	937
+942	CHARGER_004	1	2	18	\N	2026-07-06 08:24:08.078599	1.052	\N	\N	1	2026-07-06 08:19:17.06145	COMPLETED	\N	15.78	942
+939	CHARGER_003	1	1	19	\N	2026-07-06 08:24:10.969531	1.051	\N	\N	3	2026-07-06 08:19:09.914742	COMPLETED	\N	15.77	939
+943	CHARGER_003	1	2	20	\N	2026-07-06 08:24:11.004428	0.938	\N	\N	3	2026-07-06 08:19:20.093471	COMPLETED	\N	14.07	943
+945	CP_TEST_LOCATION	1	1	3	\N	2026-07-06 08:56:40.452997	1.066	\N	\N	1	2026-07-06 08:51:39.582802	COMPLETED	\N	15.99	945
+946	CHARGER_01	1	1	5	\N	2026-07-06 08:56:43.194794	0.936	\N	\N	1	2026-07-06 08:51:42.390557	COMPLETED	\N	14.04	946
+732	CHARGER_007	1	1	1	\N	2026-07-01 12:26:56.566497	1.146	\N	\N	3	2026-07-01 12:21:55.964355	COMPLETED	\N	17.19	732
+773	CHARGER_007	1	1	13	\N	2026-07-03 06:03:53.66456	1.161	\N	\N	3	2026-07-03 05:58:53.121051	COMPLETED	\N	17.42	773
+733	CHARGER_006	1	1	3	\N	2026-07-01 12:26:58.893335	1.126	\N	\N	1	2026-07-01 12:21:58.424383	COMPLETED	\N	16.89	733
+734	CHARGER_005	1	1	5	\N	2026-07-01 12:27:01.97763	0.923	\N	\N	3	2026-07-01 12:22:01.456044	COMPLETED	\N	13.85	734
+780	CHARGER_007	1	2	14	\N	2026-07-03 06:03:53.683504	1.091	\N	\N	3	2026-07-03 05:59:03.196732	COMPLETED	\N	16.37	780
+764	CP_TEST_LOCATION	1	1	1	\N	2026-07-03 06:03:36.576536	1.031	\N	\N	1	2026-07-03 05:58:35.994029	COMPLETED	\N	15.47	764
+768	CP_TEST_LOCATION	1	2	2	\N	2026-07-03 06:03:36.61889	1.188	\N	\N	1	2026-07-03 05:58:46.107943	COMPLETED	\N	17.82	768
+775	CP_001	1	1	15	\N	2026-07-03 06:03:56.613637	0.915	\N	\N	3	2026-07-03 05:58:56.113055	COMPLETED	\N	13.73	775
+765	adasd	1	1	3	\N	2026-07-03 06:03:38.65299	1.167	\N	\N	1	2026-07-03 05:58:38.127451	COMPLETED	\N	17.51	765
+770	adasd	1	2	4	\N	2026-07-03 06:03:38.717255	1.054	\N	\N	1	2026-07-03 05:58:48.192605	COMPLETED	\N	15.81	770
+781	CP_001	1	2	16	\N	2026-07-03 06:03:56.633646	0.93	\N	\N	3	2026-07-03 05:59:06.16746	COMPLETED	\N	13.95	781
+766	CHARGER_003	1	1	5	\N	2026-07-03 06:03:41.689764	1.085	\N	\N	3	2026-07-03 05:58:41.128246	COMPLETED	\N	16.28	766
+772	CHARGER_003	1	2	6	\N	2026-07-03 06:03:41.733638	1.03	\N	\N	3	2026-07-03 05:58:51.195414	COMPLETED	\N	15.45	772
+777	C0012	1	1	17	\N	2026-07-03 06:03:59.908471	1.198	\N	\N	3	2026-07-03 05:58:59.336485	COMPLETED	\N	17.97	777
+767	CHARGER_004	1	1	7	\N	2026-07-03 06:03:44.652486	1.103	\N	\N	1	2026-07-03 05:58:44.103473	COMPLETED	\N	16.55	767
+774	CHARGER_004	1	2	8	\N	2026-07-03 06:03:44.674341	1.04	\N	\N	1	2026-07-03 05:58:54.152054	COMPLETED	\N	15.60	774
+782	C0012	1	2	18	\N	2026-07-03 06:03:59.926616	0.902	\N	\N	3	2026-07-03 05:59:09.434875	COMPLETED	\N	13.53	782
+769	CHARGER_005	1	1	9	\N	2026-07-03 06:03:47.694296	0.928	\N	\N	3	2026-07-03 05:58:47.138015	COMPLETED	\N	13.92	769
+856	CHARGER_007	1	2	10	\N	2026-07-03 11:08:39.26627	1.013	\N	\N	3	2026-07-03 11:03:48.678651	COMPLETED	\N	15.20	856
+776	CHARGER_005	1	2	10	\N	2026-07-03 06:03:47.71796	0.977	\N	\N	3	2026-07-03 05:58:57.221222	COMPLETED	\N	14.66	776
+779	CHARGER_01	1	1	19	\N	2026-07-03 06:04:02.692829	0.902	\N	\N	1	2026-07-03 05:59:02.114794	COMPLETED	\N	13.53	779
+771	CHARGER_006	1	1	11	\N	2026-07-03 06:03:50.75969	1.103	\N	\N	1	2026-07-03 05:58:50.149157	COMPLETED	\N	16.55	771
+844	CP_TEST_LOCATION	1	1	1	\N	2026-07-03 11:08:32.746574	0.87	\N	\N	1	2026-07-03 11:03:30.630064	COMPLETED	\N	13.05	844
+778	CHARGER_006	1	2	12	\N	2026-07-03 06:03:50.788514	1.064	\N	\N	1	2026-07-03 05:59:00.230896	COMPLETED	\N	15.96	778
+783	CHARGER_01	1	2	20	\N	2026-07-03 06:04:02.720214	1.046	\N	\N	1	2026-07-03 05:59:12.218118	COMPLETED	\N	15.69	783
+852	C0012	1	2	6	\N	2026-07-03 11:08:33.674744	0.97	\N	\N	3	2026-07-03 11:03:43.073612	COMPLETED	\N	14.55	852
+845	CHARGER_01	1	1	3	\N	2026-07-03 11:08:32.736742	1.043	\N	\N	1	2026-07-03 11:03:30.617331	COMPLETED	\N	15.65	845
+849	CP_TEST_LOCATION	1	2	2	\N	2026-07-03 11:08:32.88789	1.19	\N	\N	1	2026-07-03 11:03:41.397954	COMPLETED	\N	17.85	849
+847	CP_001	1	1	7	\N	2026-07-03 11:08:36.165143	1.076	\N	\N	3	2026-07-03 11:03:35.577684	COMPLETED	\N	16.14	847
+850	CHARGER_01	1	2	4	\N	2026-07-03 11:08:32.888402	1.101	\N	\N	1	2026-07-03 11:03:41.397954	COMPLETED	\N	16.52	850
+851	CHARGER_006	1	1	11	\N	2026-07-03 11:08:42.260126	1.254	\N	\N	1	2026-07-03 11:03:41.657833	COMPLETED	\N	18.81	851
+846	C0012	1	1	5	\N	2026-07-03 11:08:33.611148	1.149	\N	\N	3	2026-07-03 11:03:32.848472	COMPLETED	\N	17.24	846
+854	CP_001	1	2	8	\N	2026-07-03 11:08:36.199586	0.901	\N	\N	3	2026-07-03 11:03:45.685713	COMPLETED	\N	13.52	854
+855	CHARGER_004	1	1	15	\N	2026-07-03 11:08:48.096161	1.124	\N	\N	1	2026-07-03 11:03:47.533925	COMPLETED	\N	16.86	855
+848	CHARGER_007	1	1	9	\N	2026-07-03 11:08:39.209009	1.338	\N	\N	3	2026-07-03 11:03:38.573018	COMPLETED	\N	20.07	848
+859	adasd	1	1	19	\N	2026-07-03 11:08:54.136243	1.102	\N	\N	1	2026-07-03 11:03:53.562587	COMPLETED	\N	16.53	859
+858	CHARGER_006	1	2	12	\N	2026-07-03 11:08:42.289779	1.149	\N	\N	1	2026-07-03 11:03:51.762218	COMPLETED	\N	17.24	858
+861	CHARGER_004	1	2	16	\N	2026-07-03 11:08:48.130812	1.112	\N	\N	1	2026-07-03 11:03:57.617123	COMPLETED	\N	16.68	861
+853	CHARGER_005	1	1	13	\N	2026-07-03 11:08:45.139644	0.978	\N	\N	3	2026-07-03 11:03:44.549746	COMPLETED	\N	14.67	853
+860	CHARGER_005	1	2	14	\N	2026-07-03 11:08:45.177765	0.822	\N	\N	3	2026-07-03 11:03:54.63662	COMPLETED	\N	12.33	860
+857	CHARGER_003	1	1	17	\N	2026-07-03 11:08:51.211502	1.318	\N	\N	3	2026-07-03 11:03:50.610905	COMPLETED	\N	19.77	857
+863	adasd	1	2	20	\N	2026-07-03 11:08:54.170762	1.02	\N	\N	1	2026-07-03 11:04:03.657198	COMPLETED	\N	15.30	863
+862	CHARGER_003	1	2	18	\N	2026-07-03 11:08:51.238848	0.914	\N	\N	3	2026-07-03 11:04:00.711304	COMPLETED	\N	13.71	862
+884	adasd	1	1	1	\N	2026-07-03 11:47:54.963413	0.759	\N	\N	1	2026-07-03 11:42:54.437879	COMPLETED	\N	11.39	884
+9999	CHARGER_005	1	1	12345	\N	2026-07-01 08:40:15	0	\N	\N	3	2026-07-01 07:40:15	COMPLETED	\N	0.00	9999
+550	CHARGER_004	1	2	18	\N	2026-07-01 07:59:17.546932	1.066	\N	\N	1	2026-07-01 07:54:27.101864	COMPLETED	\N	15.99	550
+925	adasd	1	1	1	\N	2026-07-06 08:23:49.166267	1.044	\N	\N	1	2026-07-06 08:18:47.203119	COMPLETED	\N	15.66	925
+931	adasd	1	2	2	\N	2026-07-06 08:23:49.296297	0.991	\N	\N	1	2026-07-06 08:18:58.021659	COMPLETED	\N	14.87	931
+926	CHARGER_01	1	1	5	\N	2026-07-06 08:23:50.311837	1.003	\N	\N	1	2026-07-06 08:18:48.994936	COMPLETED	\N	15.05	926
+932	CHARGER_01	1	2	6	\N	2026-07-06 08:23:50.390982	0.858	\N	\N	1	2026-07-06 08:18:59.201555	COMPLETED	\N	12.87	932
+927	C0012	1	1	7	\N	2026-07-06 08:23:53.287382	0.983	\N	\N	3	2026-07-06 08:18:51.993749	COMPLETED	\N	14.75	927
+934	C0012	1	2	8	\N	2026-07-06 08:23:53.345584	0.971	\N	\N	3	2026-07-06 08:19:02.146313	COMPLETED	\N	14.57	934
+928	CP_001	1	1	9	\N	2026-07-06 08:23:56.153038	1.106	\N	\N	3	2026-07-06 08:18:54.960224	COMPLETED	\N	16.59	928
+936	CP_001	1	2	10	\N	2026-07-06 08:23:56.251958	1.034	\N	\N	3	2026-07-06 08:19:05.098784	COMPLETED	\N	15.51	936
+933	CHARGER_006	1	1	13	\N	2026-07-06 08:24:01.991191	1.409	\N	\N	1	2026-07-06 08:19:00.887692	COMPLETED	\N	21.14	933
+935	CHARGER_005	1	1	15	\N	2026-07-06 08:24:05.076404	0.9	\N	\N	3	2026-07-06 08:19:03.941128	COMPLETED	\N	13.50	935
+736	CHARGER_007	1	2	2	\N	2026-07-01 12:26:56.598383	1.103	\N	\N	3	2026-07-01 12:22:06.075278	COMPLETED	\N	16.55	736
+738	CHARGER_006	1	2	4	\N	2026-07-01 12:26:58.914661	0.977	\N	\N	1	2026-07-01 12:22:08.480693	COMPLETED	\N	14.66	738
+740	CHARGER_005	1	2	6	\N	2026-07-01 12:27:02.009934	1.07	\N	\N	3	2026-07-01 12:22:11.582115	COMPLETED	\N	16.05	740
+735	CHARGER_004	1	1	7	\N	2026-07-01 12:27:04.909801	1.225	\N	\N	1	2026-07-01 12:22:04.423999	COMPLETED	\N	18.38	735
+742	CHARGER_004	1	2	8	\N	2026-07-01 12:27:04.934361	1.168	\N	\N	1	2026-07-01 12:22:14.538334	COMPLETED	\N	17.52	742
+737	CHARGER_003	1	1	9	\N	2026-07-01 12:27:07.894795	1.393	\N	\N	3	2026-07-01 12:22:07.417232	COMPLETED	\N	20.90	737
+744	CHARGER_003	1	2	10	\N	2026-07-01 12:27:07.915004	1.256	\N	\N	3	2026-07-01 12:22:17.487753	COMPLETED	\N	18.84	744
+739	adasd	1	1	11	\N	2026-07-01 12:27:10.900401	1.106	\N	\N	1	2026-07-01 12:22:10.392142	COMPLETED	\N	16.59	739
+746	adasd	1	2	12	\N	2026-07-01 12:27:10.920671	0.891	\N	\N	1	2026-07-01 12:22:20.472002	COMPLETED	\N	13.37	746
+741	CP_TEST_LOCATION	1	1	13	\N	2026-07-01 12:27:13.892412	0.892	\N	\N	1	2026-07-01 12:22:13.401958	COMPLETED	\N	13.38	741
+748	CP_TEST_LOCATION	1	2	14	\N	2026-07-01 12:27:13.914177	1.209	\N	\N	1	2026-07-01 12:22:23.465978	COMPLETED	\N	18.14	748
+743	CHARGER_01	1	1	15	\N	2026-07-01 12:27:16.888607	1.125	\N	\N	1	2026-07-01 12:22:16.406902	COMPLETED	\N	16.88	743
+749	CHARGER_01	1	2	16	\N	2026-07-01 12:27:16.917717	1.134	\N	\N	1	2026-07-01 12:22:26.46934	COMPLETED	\N	17.01	749
+745	C0012	1	1	17	\N	2026-07-01 12:27:20.000051	0.959	\N	\N	3	2026-07-01 12:22:19.489831	COMPLETED	\N	14.39	745
+750	C0012	1	2	18	\N	2026-07-01 12:27:20.02391	1.117	\N	\N	3	2026-07-01 12:22:29.608498	COMPLETED	\N	16.76	750
+747	CP_001	1	1	19	\N	2026-07-01 12:27:22.958589	1.263	\N	\N	3	2026-07-01 12:22:22.51338	COMPLETED	\N	18.95	747
+751	CP_001	1	2	20	\N	2026-07-01 12:27:22.980331	1.161	\N	\N	3	2026-07-01 12:22:32.597043	COMPLETED	\N	17.42	751
+784	CHARGER_003	1	1	1	\N	2026-07-03 08:31:50.987061	0.787	\N	\N	3	2026-07-03 08:26:50.288132	COMPLETED	\N	11.81	784
+789	CHARGER_007	1	1	9	\N	2026-07-03 08:32:01.808875	0.934	\N	\N	3	2026-07-03 08:27:01.229806	COMPLETED	\N	14.01	789
+788	CHARGER_003	1	2	2	\N	2026-07-03 08:31:51.027686	0.803	\N	\N	3	2026-07-03 08:27:00.492132	COMPLETED	\N	12.05	788
+797	CP_TEST_LOCATION	1	1	17	\N	2026-07-03 08:32:14.132069	0.959	\N	\N	1	2026-07-03 08:27:13.598991	COMPLETED	\N	14.39	797
+785	CHARGER_004	1	1	3	\N	2026-07-03 08:31:52.819327	0.958	\N	\N	1	2026-07-03 08:26:52.264588	COMPLETED	\N	14.37	785
+796	CHARGER_007	1	2	10	\N	2026-07-03 08:32:01.85272	0.866	\N	\N	3	2026-07-03 08:27:11.304972	COMPLETED	\N	12.99	796
+790	CHARGER_004	1	2	4	\N	2026-07-03 08:31:52.845883	0.865	\N	\N	1	2026-07-03 08:27:02.346408	COMPLETED	\N	12.98	790
+786	CHARGER_005	1	1	5	\N	2026-07-03 08:31:55.78705	1.052	\N	\N	3	2026-07-03 08:26:55.249364	COMPLETED	\N	15.78	786
+791	CP_001	1	1	11	\N	2026-07-03 08:32:04.782614	0.932	\N	\N	3	2026-07-03 08:27:04.241895	COMPLETED	\N	13.98	791
+792	CHARGER_005	1	2	6	\N	2026-07-03 08:31:55.834557	1.102	\N	\N	3	2026-07-03 08:27:05.311071	COMPLETED	\N	16.53	792
+802	CP_TEST_LOCATION	1	2	18	\N	2026-07-03 08:32:14.160689	0.81	\N	\N	1	2026-07-03 08:27:23.715015	COMPLETED	\N	12.15	802
+787	CHARGER_006	1	1	7	\N	2026-07-03 08:31:58.853822	0.988	\N	\N	1	2026-07-03 08:26:58.261102	COMPLETED	\N	14.82	787
+798	CP_001	1	2	12	\N	2026-07-03 08:32:04.816544	1.112	\N	\N	3	2026-07-03 08:27:14.313705	COMPLETED	\N	16.68	798
+794	CHARGER_006	1	2	8	\N	2026-07-03 08:31:58.891152	1.266	\N	\N	1	2026-07-03 08:27:08.31268	COMPLETED	\N	18.99	794
+793	C0012	1	1	13	\N	2026-07-03 08:32:08.179071	0.944	\N	\N	3	2026-07-03 08:27:07.402781	COMPLETED	\N	14.16	793
+799	adasd	1	1	19	\N	2026-07-03 08:32:17.020233	1.275	\N	\N	1	2026-07-03 08:27:16.425967	COMPLETED	\N	19.13	799
+800	C0012	1	2	14	\N	2026-07-03 08:32:08.233439	0.831	\N	\N	3	2026-07-03 08:27:17.698788	COMPLETED	\N	12.47	800
+795	CHARGER_01	1	1	15	\N	2026-07-03 08:32:10.941614	0.916	\N	\N	1	2026-07-03 08:27:10.356988	COMPLETED	\N	13.74	795
+803	adasd	1	2	20	\N	2026-07-03 08:32:17.052186	1.098	\N	\N	1	2026-07-03 08:27:26.493435	COMPLETED	\N	16.47	803
+801	CHARGER_01	1	2	16	\N	2026-07-03 08:32:10.972306	0.927	\N	\N	1	2026-07-03 08:27:20.483075	COMPLETED	\N	13.91	801
+864	CHARGER_004	1	1	1	\N	2026-07-03 11:27:47.791259	1.274	\N	\N	1	2026-07-03 11:22:47.197739	COMPLETED	\N	19.11	864
+868	CHARGER_004	1	2	2	\N	2026-07-03 11:27:47.829858	0.895	\N	\N	1	2026-07-03 11:22:57.369798	COMPLETED	\N	13.43	868
+865	CHARGER_003	1	1	3	\N	2026-07-03 11:27:49.541095	1.064	\N	\N	3	2026-07-03 11:22:49.021207	COMPLETED	\N	15.96	865
+870	CHARGER_003	1	2	4	\N	2026-07-03 11:27:49.566152	1.024	\N	\N	3	2026-07-03 11:22:59.095742	COMPLETED	\N	15.36	870
+866	adasd	1	1	5	\N	2026-07-03 11:27:52.579139	0.825	\N	\N	1	2026-07-03 11:22:52.053124	COMPLETED	\N	12.38	866
+872	adasd	1	2	6	\N	2026-07-03 11:27:52.606446	1.124	\N	\N	1	2026-07-03 11:23:02.132377	COMPLETED	\N	16.86	872
+874	CP_TEST_LOCATION	1	2	8	\N	2026-07-03 11:27:55.48761	0.922	\N	\N	1	2026-07-03 11:23:05.039938	COMPLETED	\N	13.83	874
+869	CHARGER_01	1	1	9	\N	2026-07-03 11:27:58.452032	1.018	\N	\N	1	2026-07-03 11:22:57.964885	COMPLETED	\N	15.27	869
+876	CHARGER_01	1	2	10	\N	2026-07-03 11:27:58.483145	1.099	\N	\N	1	2026-07-03 11:23:08.041401	COMPLETED	\N	16.49	876
+871	C0012	1	1	11	\N	2026-07-03 11:28:01.454102	1	\N	\N	3	2026-07-03 11:23:00.974112	COMPLETED	\N	15.00	871
+878	C0012	1	2	12	\N	2026-07-03 11:28:01.476974	0.81	\N	\N	3	2026-07-03 11:23:11.039804	COMPLETED	\N	12.15	878
+873	CP_001	1	1	13	\N	2026-07-03 11:28:04.41595	1.21	\N	\N	3	2026-07-03 11:23:03.955641	COMPLETED	\N	18.15	873
+880	CP_001	1	2	14	\N	2026-07-03 11:28:04.440555	1.198	\N	\N	3	2026-07-03 11:23:14.019463	COMPLETED	\N	17.97	880
+875	CHARGER_007	1	1	15	\N	2026-07-03 11:28:07.491441	0.829	\N	\N	3	2026-07-03 11:23:06.991349	COMPLETED	\N	12.44	875
+877	CHARGER_006	1	1	17	\N	2026-07-03 11:28:10.544743	1.122	\N	\N	1	2026-07-03 11:23:09.979026	COMPLETED	\N	16.83	877
+882	CHARGER_006	1	2	18	\N	2026-07-03 11:28:10.574165	0.852	\N	\N	1	2026-07-03 11:23:20.040195	COMPLETED	\N	12.78	882
+592	CHARGER_003	1	1	1	\N	2026-07-01 08:49:18.621132	1.179	\N	\N	3	2026-07-01 08:44:18.039134	COMPLETED	\N	17.69	592
+879	CHARGER_005	1	1	19	\N	2026-07-03 11:28:13.447268	1.128	\N	\N	3	2026-07-03 11:23:12.952424	COMPLETED	\N	16.92	879
+883	CHARGER_005	1	2	20	\N	2026-07-03 11:28:13.473212	1.181	\N	\N	3	2026-07-03 11:23:23.021615	COMPLETED	\N	17.72	883
+814	CHARGER_003	1	2	8	\N	2026-07-03 08:38:02.690216	1.092	\N	\N	3	2026-07-03 08:33:12.254358	COMPLETED	\N	16.38	814
+804	CHARGER_006	1	1	1	\N	2026-07-03 08:37:54.08277	1.161	\N	\N	1	2026-07-03 08:32:53.570479	COMPLETED	\N	17.42	804
+806	CHARGER_004	1	1	5	\N	2026-07-03 08:37:59.649475	0.878	\N	\N	1	2026-07-03 08:32:59.206416	COMPLETED	\N	13.17	806
+808	CHARGER_006	1	2	2	\N	2026-07-03 08:37:54.116942	1.012	\N	\N	1	2026-07-03 08:33:03.63478	COMPLETED	\N	15.18	808
+822	CP_001	1	2	18	\N	2026-07-03 08:38:17.857872	0.819	\N	\N	3	2026-07-03 08:33:27.329036	COMPLETED	\N	12.29	822
+805	CHARGER_005	1	1	3	\N	2026-07-03 08:37:56.837595	0.989	\N	\N	3	2026-07-03 08:32:56.220158	COMPLETED	\N	14.84	805
+812	CHARGER_004	1	2	6	\N	2026-07-03 08:37:59.686761	1.059	\N	\N	1	2026-07-03 08:33:09.25716	COMPLETED	\N	15.89	812
+810	CHARGER_005	1	2	4	\N	2026-07-03 08:37:56.867366	1.268	\N	\N	3	2026-07-03 08:33:06.288383	COMPLETED	\N	19.02	810
+809	adasd	1	1	9	\N	2026-07-03 08:38:05.730766	1.132	\N	\N	1	2026-07-03 08:33:05.205994	COMPLETED	\N	16.98	809
+807	CHARGER_003	1	1	7	\N	2026-07-03 08:38:02.660474	0.992	\N	\N	3	2026-07-03 08:33:02.202534	COMPLETED	\N	14.88	807
+818	CP_TEST_LOCATION	1	2	12	\N	2026-07-03 08:38:08.693848	1.091	\N	\N	1	2026-07-03 08:33:18.260766	COMPLETED	\N	16.37	818
+815	C0012	1	1	15	\N	2026-07-03 08:38:14.688229	1.268	\N	\N	3	2026-07-03 08:33:14.21142	COMPLETED	\N	19.02	815
+816	adasd	1	2	10	\N	2026-07-03 08:38:05.767977	1.121	\N	\N	1	2026-07-03 08:33:15.252939	COMPLETED	\N	16.82	816
+813	CHARGER_01	1	1	13	\N	2026-07-03 08:38:11.698119	0.952	\N	\N	1	2026-07-03 08:33:11.219899	COMPLETED	\N	14.28	813
+811	CP_TEST_LOCATION	1	1	11	\N	2026-07-03 08:38:08.660703	0.935	\N	\N	1	2026-07-03 08:33:08.200112	COMPLETED	\N	14.03	811
+881	CHARGER_007	1	2	16	\N	2026-07-03 11:28:07.516244	1.023	\N	\N	3	2026-07-03 11:23:17.059304	COMPLETED	\N	15.35	881
+820	CHARGER_01	1	2	14	\N	2026-07-03 08:38:11.722134	1.236	\N	\N	1	2026-07-03 08:33:21.279294	COMPLETED	\N	18.54	820
+821	C0012	1	2	16	\N	2026-07-03 08:38:14.725602	0.817	\N	\N	3	2026-07-03 08:33:24.263794	COMPLETED	\N	12.26	821
+819	CHARGER_007	1	1	19	\N	2026-07-03 08:38:20.683657	0.981	\N	\N	3	2026-07-03 08:33:20.208136	COMPLETED	\N	14.72	819
+817	CP_001	1	1	17	\N	2026-07-03 08:38:17.823933	1.11	\N	\N	3	2026-07-03 08:33:17.258446	COMPLETED	\N	16.65	817
+885	CP_TEST_LOCATION	1	1	3	\N	2026-07-03 11:47:57.202122	1.126	\N	\N	1	2026-07-03 11:42:56.70789	COMPLETED	\N	16.89	885
+823	CHARGER_007	1	2	20	\N	2026-07-03 08:38:20.713468	1.271	\N	\N	3	2026-07-03 08:33:30.273432	COMPLETED	\N	19.07	823
+867	CP_TEST_LOCATION	1	1	7	\N	2026-07-03 11:27:55.462216	1.02	\N	\N	1	2026-07-03 11:22:54.968831	COMPLETED	\N	15.30	867
+908	CHARGER_005	1	2	2	\N	2026-07-03 11:58:14.023935	0.889	\N	\N	3	2026-07-03 11:53:23.556674	COMPLETED	\N	13.34	908
+905	CHARGER_004	1	1	3	\N	2026-07-03 11:58:15.449226	0.991	\N	\N	1	2026-07-03 11:53:14.997833	COMPLETED	\N	14.87	905
+910	CHARGER_004	1	2	4	\N	2026-07-03 11:58:15.47361	1.075	\N	\N	1	2026-07-03 11:53:25.082258	COMPLETED	\N	16.13	910
+906	CHARGER_003	1	1	5	\N	2026-07-03 11:58:18.407192	0.972	\N	\N	3	2026-07-03 11:53:17.953077	COMPLETED	\N	14.58	906
+220	CHARGER_007	1	2	2	\N	2026-06-30 08:56:37.795016	0.196	\N	\N	3	2026-06-30 08:55:47.681852	COMPLETED	\N	2.94	220
+217	CP_001	1	1	3	\N	2026-06-30 08:56:40.568603	0.214	\N	\N	3	2026-06-30 08:55:40.428649	COMPLETED	\N	3.21	217
+222	CP_001	1	2	4	\N	2026-06-30 08:56:40.595284	0.244	\N	\N	3	2026-06-30 08:55:50.484445	COMPLETED	\N	3.66	222
+218	C0012	1	1	5	\N	2026-06-30 08:56:43.565428	0.176	\N	\N	3	2026-06-30 08:55:43.420116	COMPLETED	\N	2.64	218
+224	C0012	1	2	6	\N	2026-06-30 08:56:43.600962	0.155	\N	\N	3	2026-06-30 08:55:53.480977	COMPLETED	\N	2.33	224
+219	CHARGER_01	1	1	7	\N	2026-06-30 08:56:46.552707	0.142	\N	\N	1	2026-06-30 08:55:46.411766	COMPLETED	\N	2.13	219
+226	CHARGER_01	1	2	8	\N	2026-06-30 08:56:46.584634	0.205	\N	\N	1	2026-06-30 08:55:56.470373	COMPLETED	\N	3.08	226
+221	CP_TEST_LOCATION	1	1	9	\N	2026-06-30 08:56:49.605192	0.181	\N	\N	1	2026-06-30 08:55:49.473081	COMPLETED	\N	2.72	221
+228	CP_TEST_LOCATION	1	2	10	\N	2026-06-30 08:56:49.635099	0.12	\N	\N	1	2026-06-30 08:55:59.526651	COMPLETED	\N	1.80	228
+223	adasd	1	1	11	\N	2026-06-30 08:56:52.54236	0.258	\N	\N	1	2026-06-30 08:55:52.409882	COMPLETED	\N	3.87	223
+230	adasd	1	2	12	\N	2026-06-30 08:56:52.574556	0.222	\N	\N	1	2026-06-30 08:56:02.467017	COMPLETED	\N	3.33	230
+225	CHARGER_003	1	1	13	\N	2026-06-30 08:56:55.539112	0.127	\N	\N	3	2026-06-30 08:55:55.408934	COMPLETED	\N	1.91	225
+232	CHARGER_003	1	2	14	\N	2026-06-30 08:56:55.567528	0.177	\N	\N	3	2026-06-30 08:56:05.459095	COMPLETED	\N	2.66	232
+227	CHARGER_004	1	1	15	\N	2026-06-30 08:56:58.541344	0.219	\N	\N	1	2026-06-30 08:55:58.41671	COMPLETED	\N	3.29	227
+233	CHARGER_004	1	2	16	\N	2026-06-30 08:56:58.574061	0.053	\N	\N	1	2026-06-30 08:56:08.465884	COMPLETED	\N	0.80	233
+229	CHARGER_005	1	1	17	\N	2026-06-30 08:57:01.565722	0.108	\N	\N	3	2026-06-30 08:56:01.415349	COMPLETED	\N	1.62	229
+234	CHARGER_005	1	2	18	\N	2026-06-30 08:57:01.593559	0.128	\N	\N	3	2026-06-30 08:56:11.470172	COMPLETED	\N	1.92	234
+231	CHARGER_006	1	1	19	\N	2026-06-30 08:57:04.557783	0.182	\N	\N	1	2026-06-30 08:56:04.432396	COMPLETED	\N	2.73	231
+235	CHARGER_006	1	2	20	\N	2026-06-30 08:57:04.585222	0.271	\N	\N	1	2026-06-30 08:56:14.493049	COMPLETED	\N	4.07	235
+472	CHARGER_01	1	1	1	\N	2026-06-30 12:47:45.577683	0.895	\N	\N	1	2026-06-30 12:42:45.106155	COMPLETED	\N	13.43	472
+476	CHARGER_01	1	2	2	\N	2026-06-30 12:47:45.610122	0.986	\N	\N	1	2026-06-30 12:42:55.190237	COMPLETED	\N	14.79	476
+473	CP_TEST_LOCATION	1	1	3	\N	2026-06-30 12:47:48.252644	1.091	\N	\N	1	2026-06-30 12:42:47.761469	COMPLETED	\N	16.37	473
+478	CP_TEST_LOCATION	1	2	4	\N	2026-06-30 12:47:48.274872	1.107	\N	\N	1	2026-06-30 12:42:57.84129	COMPLETED	\N	16.61	478
+474	adasd	1	1	5	\N	2026-06-30 12:47:51.312607	1.059	\N	\N	1	2026-06-30 12:42:50.806232	COMPLETED	\N	15.89	474
+480	adasd	1	2	6	\N	2026-06-30 12:47:51.337785	0.9	\N	\N	1	2026-06-30 12:43:00.861537	COMPLETED	\N	13.50	480
+652	CHARGER_003	1	1	1	\N	2026-07-01 09:29:03.199691	0.918	\N	\N	3	2026-07-01 09:24:02.689331	COMPLETED	\N	13.77	652
+656	CHARGER_003	1	2	2	\N	2026-07-01 09:29:03.237475	1.075	\N	\N	3	2026-07-01 09:24:12.750857	COMPLETED	\N	16.13	656
+907	adasd	1	1	7	\N	2026-07-03 11:58:21.443381	0.717	\N	\N	1	2026-07-03 11:53:20.949978	COMPLETED	\N	10.76	907
+911	CHARGER_01	1	1	11	\N	2026-07-03 11:58:27.421588	1.135	\N	\N	1	2026-07-03 11:53:26.952506	COMPLETED	\N	17.03	911
+475	CHARGER_003	1	1	7	\N	2026-06-30 12:47:54.251159	1.104	\N	\N	3	2026-06-30 12:42:53.764574	COMPLETED	\N	16.56	475
+482	CHARGER_003	1	2	8	\N	2026-06-30 12:47:54.278705	0.776	\N	\N	3	2026-06-30 12:43:03.814649	COMPLETED	\N	11.64	482
+477	CHARGER_004	1	1	9	\N	2026-06-30 12:47:57.267182	0.818	\N	\N	1	2026-06-30 12:42:56.773726	COMPLETED	\N	12.27	477
+484	CHARGER_004	1	2	10	\N	2026-06-30 12:47:57.295665	0.953	\N	\N	1	2026-06-30 12:43:06.822152	COMPLETED	\N	14.30	484
+479	CHARGER_005	1	1	11	\N	2026-06-30 12:48:00.225487	0.912	\N	\N	3	2026-06-30 12:42:59.756242	COMPLETED	\N	13.68	479
+486	CHARGER_005	1	2	12	\N	2026-06-30 12:48:00.25564	0.875	\N	\N	3	2026-06-30 12:43:09.807506	COMPLETED	\N	13.13	486
+481	CHARGER_006	1	1	13	\N	2026-06-30 12:48:03.295784	1.121	\N	\N	1	2026-06-30 12:43:02.777495	COMPLETED	\N	16.82	481
+488	CHARGER_006	1	2	14	\N	2026-06-30 12:48:03.336312	0.941	\N	\N	1	2026-06-30 12:43:12.861938	COMPLETED	\N	14.12	488
+483	CHARGER_007	1	1	15	\N	2026-06-30 12:48:06.245497	1.174	\N	\N	3	2026-06-30 12:43:05.776511	COMPLETED	\N	17.61	483
+489	CHARGER_007	1	2	16	\N	2026-06-30 12:48:06.285127	0.63	\N	\N	3	2026-06-30 12:43:15.825597	COMPLETED	\N	9.45	489
+485	CP_001	1	1	17	\N	2026-06-30 12:48:09.287204	1.128	\N	\N	3	2026-06-30 12:43:08.846968	COMPLETED	\N	16.92	485
+490	CP_001	1	2	18	\N	2026-06-30 12:48:09.311702	0.996	\N	\N	3	2026-06-30 12:43:18.89832	COMPLETED	\N	14.94	490
+487	C0012	1	1	19	\N	2026-06-30 12:48:12.202086	0.956	\N	\N	3	2026-06-30 12:43:11.74505	COMPLETED	\N	14.34	487
+491	C0012	1	2	20	\N	2026-06-30 12:48:12.228409	0.718	\N	\N	3	2026-06-30 12:43:21.799415	COMPLETED	\N	10.77	491
+492	CHARGER_007	1	1	1	\N	2026-06-30 12:57:57.260024	1.04	\N	\N	3	2026-06-30 12:52:56.853925	COMPLETED	\N	15.60	492
+496	CHARGER_007	1	2	2	\N	2026-06-30 12:57:57.297622	0.944	\N	\N	3	2026-06-30 12:53:06.917546	COMPLETED	\N	14.16	496
+493	CP_001	1	1	3	\N	2026-06-30 12:57:59.888373	1.004	\N	\N	3	2026-06-30 12:52:59.417842	COMPLETED	\N	15.06	493
+498	CP_001	1	2	4	\N	2026-06-30 12:57:59.921928	0.824	\N	\N	3	2026-06-30 12:53:09.476713	COMPLETED	\N	12.36	498
+494	C0012	1	1	5	\N	2026-06-30 12:58:02.749385	0.891	\N	\N	3	2026-06-30 12:53:02.247642	COMPLETED	\N	13.37	494
+500	C0012	1	2	6	\N	2026-06-30 12:58:02.785864	0.814	\N	\N	3	2026-06-30 12:53:12.298649	COMPLETED	\N	12.21	500
+495	CHARGER_01	1	1	7	\N	2026-06-30 12:58:05.749953	1.113	\N	\N	1	2026-06-30 12:53:05.283681	COMPLETED	\N	16.70	495
+502	CHARGER_01	1	2	8	\N	2026-06-30 12:58:05.775782	0.818	\N	\N	1	2026-06-30 12:53:15.337032	COMPLETED	\N	12.27	502
+497	CP_TEST_LOCATION	1	1	9	\N	2026-06-30 12:58:08.642457	0.977	\N	\N	1	2026-06-30 12:53:08.243321	COMPLETED	\N	14.66	497
+504	CP_TEST_LOCATION	1	2	10	\N	2026-06-30 12:58:08.683394	0.962	\N	\N	1	2026-06-30 12:53:18.298139	COMPLETED	\N	14.43	504
+499	adasd	1	1	11	\N	2026-06-30 12:58:11.606426	1.246	\N	\N	1	2026-06-30 12:53:11.230984	COMPLETED	\N	18.69	499
+506	adasd	1	2	12	\N	2026-06-30 12:58:11.634652	1.161	\N	\N	1	2026-06-30 12:53:21.277923	COMPLETED	\N	17.42	506
+501	CHARGER_003	1	1	13	\N	2026-06-30 12:58:14.643809	0.921	\N	\N	3	2026-06-30 12:53:14.264302	COMPLETED	\N	13.82	501
+508	CHARGER_003	1	2	14	\N	2026-06-30 12:58:14.672742	0.976	\N	\N	3	2026-06-30 12:53:24.323397	COMPLETED	\N	14.64	508
+503	CHARGER_004	1	1	15	\N	2026-06-30 12:58:17.648381	0.807	\N	\N	1	2026-06-30 12:53:17.258088	COMPLETED	\N	12.11	503
+509	CHARGER_004	1	2	16	\N	2026-06-30 12:58:17.674493	0.879	\N	\N	1	2026-06-30 12:53:27.309197	COMPLETED	\N	13.19	509
+505	CHARGER_005	1	1	17	\N	2026-06-30 12:58:20.652541	1.177	\N	\N	3	2026-06-30 12:53:20.252807	COMPLETED	\N	17.66	505
+510	CHARGER_005	1	2	18	\N	2026-06-30 12:58:20.683118	0.89	\N	\N	3	2026-06-30 12:53:30.305887	COMPLETED	\N	13.35	510
+507	CHARGER_006	1	1	19	\N	2026-06-30 12:58:23.694352	0.846	\N	\N	1	2026-06-30 12:53:23.325334	COMPLETED	\N	12.69	507
+511	CHARGER_006	1	2	20	\N	2026-06-30 12:58:23.72336	1.107	\N	\N	1	2026-06-30 12:53:33.368407	COMPLETED	\N	16.61	511
+512	CHARGER_004	1	1	3	\N	2026-07-01 06:40:35.679914	1.114	\N	\N	1	2026-07-01 06:35:34.676888	COMPLETED	\N	16.71	512
+513	CHARGER_003	1	1	1	\N	2026-07-01 06:40:35.682995	1.039	\N	\N	3	2026-07-01 06:35:34.678185	COMPLETED	\N	15.59	513
+518	CHARGER_004	1	2	4	\N	2026-07-01 06:40:35.745089	0.906	\N	\N	1	2026-07-01 06:35:45.156539	COMPLETED	\N	13.59	518
+517	CHARGER_003	1	2	2	\N	2026-07-01 06:40:35.745089	1.004	\N	\N	3	2026-07-01 06:35:45.156539	COMPLETED	\N	15.06	517
+514	CHARGER_005	1	1	5	\N	2026-07-01 06:40:38.044586	1.081	\N	\N	3	2026-07-01 06:35:37.486578	COMPLETED	\N	16.22	514
+520	CHARGER_005	1	2	6	\N	2026-07-01 06:40:38.07108	1.015	\N	\N	3	2026-07-01 06:35:47.562052	COMPLETED	\N	15.23	520
+515	CHARGER_006	1	1	7	\N	2026-07-01 06:40:41.056796	1.583	\N	\N	1	2026-07-01 06:35:40.473474	COMPLETED	\N	23.75	515
+522	CHARGER_006	1	2	8	\N	2026-07-01 06:40:41.090047	1.042	\N	\N	1	2026-07-01 06:35:50.544889	COMPLETED	\N	15.63	522
+516	CHARGER_007	1	1	9	\N	2026-07-01 06:40:44.029231	0.881	\N	\N	3	2026-07-01 06:35:43.44775	COMPLETED	\N	13.22	516
+524	CHARGER_007	1	2	10	\N	2026-07-01 06:40:44.056517	1.221	\N	\N	3	2026-07-01 06:35:53.510398	COMPLETED	\N	18.32	524
+519	CP_001	1	1	11	\N	2026-07-01 06:40:46.98809	0.904	\N	\N	3	2026-07-01 06:35:46.470184	COMPLETED	\N	13.56	519
+526	CP_001	1	2	12	\N	2026-07-01 06:40:47.017265	1.233	\N	\N	3	2026-07-01 06:35:56.526481	COMPLETED	\N	18.50	526
+521	C0012	1	1	13	\N	2026-07-01 06:40:49.972468	1.184	\N	\N	3	2026-07-01 06:35:49.448867	COMPLETED	\N	17.76	521
+528	C0012	1	2	14	\N	2026-07-01 06:40:49.997594	0.87	\N	\N	3	2026-07-01 06:35:59.51165	COMPLETED	\N	13.05	528
+523	CHARGER_01	1	1	15	\N	2026-07-01 06:40:52.969706	1.049	\N	\N	1	2026-07-01 06:35:52.458697	COMPLETED	\N	15.74	523
+529	CHARGER_01	1	2	16	\N	2026-07-01 06:40:53.002003	0.88	\N	\N	1	2026-07-01 06:36:02.515649	COMPLETED	\N	13.20	529
+525	CP_TEST_LOCATION	1	1	17	\N	2026-07-01 06:40:56.023143	0.968	\N	\N	1	2026-07-01 06:35:55.449006	COMPLETED	\N	14.52	525
+530	CP_TEST_LOCATION	1	2	18	\N	2026-07-01 06:40:56.050702	0.91	\N	\N	1	2026-07-01 06:36:05.526536	COMPLETED	\N	13.65	530
+527	adasd	1	1	19	\N	2026-07-01 06:40:58.912216	1.043	\N	\N	1	2026-07-01 06:35:58.406647	COMPLETED	\N	15.65	527
+531	adasd	1	2	20	\N	2026-07-01 06:40:58.942021	0.806	\N	\N	1	2026-07-01 06:36:08.476751	COMPLETED	\N	12.09	531
+532	adasd	1	1	1	\N	2026-07-01 07:58:54.803722	0.902	\N	\N	1	2026-07-01 07:53:54.195489	COMPLETED	\N	13.53	532
+536	adasd	1	2	2	\N	2026-07-01 07:58:54.840859	1.002	\N	\N	1	2026-07-01 07:54:04.392687	COMPLETED	\N	15.03	536
+533	CP_TEST_LOCATION	1	1	3	\N	2026-07-01 07:58:56.558297	1.023	\N	\N	1	2026-07-01 07:53:55.991813	COMPLETED	\N	15.35	533
+538	CP_TEST_LOCATION	1	2	4	\N	2026-07-01 07:58:56.593118	0.695	\N	\N	1	2026-07-01 07:54:06.058817	COMPLETED	\N	10.43	538
+534	CHARGER_01	1	1	5	\N	2026-07-01 07:58:59.443719	1.13	\N	\N	1	2026-07-01 07:53:58.974643	COMPLETED	\N	16.95	534
+540	CHARGER_01	1	2	6	\N	2026-07-01 07:58:59.469385	0.907	\N	\N	1	2026-07-01 07:54:09.041226	COMPLETED	\N	13.61	540
+535	C0012	1	1	7	\N	2026-07-01 07:59:02.417455	1.047	\N	\N	3	2026-07-01 07:54:01.949094	COMPLETED	\N	15.71	535
+542	C0012	1	2	8	\N	2026-07-01 07:59:02.44149	1.079	\N	\N	3	2026-07-01 07:54:12.007199	COMPLETED	\N	16.19	542
+537	CP_001	1	1	9	\N	2026-07-01 07:59:05.505455	0.87	\N	\N	3	2026-07-01 07:54:04.956958	COMPLETED	\N	13.05	537
+544	CP_001	1	2	10	\N	2026-07-01 07:59:05.534718	1.247	\N	\N	3	2026-07-01 07:54:15.022619	COMPLETED	\N	18.71	544
+539	CHARGER_007	1	1	11	\N	2026-07-01 07:59:08.502093	0.984	\N	\N	3	2026-07-01 07:54:07.979136	COMPLETED	\N	14.76	539
+546	CHARGER_007	1	2	12	\N	2026-07-01 07:59:08.524574	1.089	\N	\N	3	2026-07-01 07:54:18.038699	COMPLETED	\N	16.34	546
+541	CHARGER_006	1	1	13	\N	2026-07-01 07:59:11.421253	0.857	\N	\N	1	2026-07-01 07:54:10.954503	COMPLETED	\N	12.86	541
+548	CHARGER_006	1	2	14	\N	2026-07-01 07:59:11.444953	0.871	\N	\N	1	2026-07-01 07:54:21.003203	COMPLETED	\N	13.07	548
+543	CHARGER_005	1	1	15	\N	2026-07-01 07:59:14.444014	0.997	\N	\N	3	2026-07-01 07:54:13.946238	COMPLETED	\N	14.96	543
+549	CHARGER_005	1	2	16	\N	2026-07-01 07:59:14.466005	1.134	\N	\N	3	2026-07-01 07:54:23.998616	COMPLETED	\N	17.01	549
+545	CHARGER_004	1	1	17	\N	2026-07-01 07:59:17.513283	0.924	\N	\N	1	2026-07-01 07:54:16.957639	COMPLETED	\N	13.86	545
+547	CHARGER_003	1	1	19	\N	2026-07-01 07:59:20.40679	1.033	\N	\N	3	2026-07-01 07:54:19.943434	COMPLETED	\N	15.50	547
+551	CHARGER_003	1	2	20	\N	2026-07-01 07:59:20.430342	1.053	\N	\N	3	2026-07-01 07:54:29.999866	COMPLETED	\N	15.80	551
+552	CHARGER_005	1	1	1	\N	2026-07-01 08:07:32.045955	1.005	\N	\N	3	2026-07-01 08:02:31.594663	COMPLETED	\N	15.08	552
+556	CHARGER_005	1	2	2	\N	2026-07-01 08:07:32.074719	0.95	\N	\N	3	2026-07-01 08:02:41.645278	COMPLETED	\N	14.25	556
+553	CHARGER_006	1	1	3	\N	2026-07-01 08:07:34.709852	1.379	\N	\N	1	2026-07-01 08:02:34.282895	COMPLETED	\N	20.69	553
+558	CHARGER_006	1	2	4	\N	2026-07-01 08:07:34.736321	1.208	\N	\N	1	2026-07-01 08:02:44.330064	COMPLETED	\N	18.12	558
+554	CHARGER_007	1	1	5	\N	2026-07-01 08:07:37.697502	0.923	\N	\N	3	2026-07-01 08:02:37.29809	COMPLETED	\N	13.85	554
+560	CHARGER_007	1	2	6	\N	2026-07-01 08:07:37.723261	0.977	\N	\N	3	2026-07-01 08:02:47.34406	COMPLETED	\N	14.66	560
+555	CP_001	1	1	7	\N	2026-07-01 08:07:40.752297	1.23	\N	\N	3	2026-07-01 08:02:40.299111	COMPLETED	\N	18.45	555
+562	CP_001	1	2	8	\N	2026-07-01 08:07:40.770136	0.892	\N	\N	3	2026-07-01 08:02:50.357832	COMPLETED	\N	13.38	562
+557	C0012	1	1	9	\N	2026-07-01 08:07:43.68169	1.044	\N	\N	3	2026-07-01 08:02:43.277957	COMPLETED	\N	15.66	557
+564	C0012	1	2	10	\N	2026-07-01 08:07:43.703556	0.884	\N	\N	3	2026-07-01 08:02:53.329833	COMPLETED	\N	13.26	564
+559	CHARGER_01	1	1	11	\N	2026-07-01 08:07:46.702564	1.034	\N	\N	1	2026-07-01 08:02:46.277525	COMPLETED	\N	15.51	559
+566	CHARGER_01	1	2	12	\N	2026-07-01 08:07:46.72194	0.72	\N	\N	1	2026-07-01 08:02:56.328672	COMPLETED	\N	10.80	566
+561	CP_TEST_LOCATION	1	1	13	\N	2026-07-01 08:07:49.695829	0.886	\N	\N	1	2026-07-01 08:02:49.27587	COMPLETED	\N	13.29	561
+568	CP_TEST_LOCATION	1	2	14	\N	2026-07-01 08:07:49.717445	1.127	\N	\N	1	2026-07-01 08:02:59.327722	COMPLETED	\N	16.91	568
+563	adasd	1	1	15	\N	2026-07-01 08:07:52.750567	0.881	\N	\N	1	2026-07-01 08:02:52.295811	COMPLETED	\N	13.22	563
+569	adasd	1	2	16	\N	2026-07-01 08:07:52.768806	1.247	\N	\N	1	2026-07-01 08:03:02.342097	COMPLETED	\N	18.71	569
+565	CHARGER_003	1	1	17	\N	2026-07-01 08:07:55.73887	0.829	\N	\N	3	2026-07-01 08:02:55.29485	COMPLETED	\N	12.44	565
+570	CHARGER_003	1	2	18	\N	2026-07-01 08:07:55.764148	1.116	\N	\N	3	2026-07-01 08:03:05.34201	COMPLETED	\N	16.74	570
+567	CHARGER_004	1	1	19	\N	2026-07-01 08:07:58.750123	1.25	\N	\N	1	2026-07-01 08:02:58.295219	COMPLETED	\N	18.75	567
+571	CHARGER_004	1	2	20	\N	2026-07-01 08:07:58.772082	0.843	\N	\N	1	2026-07-01 08:03:08.357865	COMPLETED	\N	12.65	571
+572	CHARGER_005	1	1	1	\N	2026-07-01 08:28:47.413881	0.997	\N	\N	3	2026-07-01 08:23:46.70844	COMPLETED	\N	14.96	572
+576	CHARGER_005	1	2	2	\N	2026-07-01 08:28:47.472584	1.321	\N	\N	3	2026-07-01 08:23:56.953986	COMPLETED	\N	19.82	576
+573	CHARGER_006	1	1	3	\N	2026-07-01 08:28:49.747789	1.11	\N	\N	1	2026-07-01 08:23:49.269452	COMPLETED	\N	16.65	573
+578	CHARGER_006	1	2	4	\N	2026-07-01 08:28:49.775168	1.115	\N	\N	1	2026-07-01 08:23:59.332404	COMPLETED	\N	16.73	578
+574	CHARGER_007	1	1	5	\N	2026-07-01 08:28:52.703223	1.14	\N	\N	3	2026-07-01 08:23:52.27896	COMPLETED	\N	17.10	574
+580	CHARGER_007	1	2	6	\N	2026-07-01 08:28:52.726842	1.087	\N	\N	3	2026-07-01 08:24:02.337015	COMPLETED	\N	16.31	580
+575	CP_001	1	1	7	\N	2026-07-01 08:28:55.734733	1.207	\N	\N	3	2026-07-01 08:23:55.269093	COMPLETED	\N	18.11	575
+582	CP_001	1	2	8	\N	2026-07-01 08:28:55.76282	0.889	\N	\N	3	2026-07-01 08:24:05.356753	COMPLETED	\N	13.34	582
+577	C0012	1	1	9	\N	2026-07-01 08:28:58.71174	0.935	\N	\N	3	2026-07-01 08:23:58.278377	COMPLETED	\N	14.03	577
+584	C0012	1	2	10	\N	2026-07-01 08:28:58.737691	0.871	\N	\N	3	2026-07-01 08:24:08.339	COMPLETED	\N	13.07	584
+579	CHARGER_01	1	1	11	\N	2026-07-01 08:29:01.820098	0.941	\N	\N	1	2026-07-01 08:24:01.347927	COMPLETED	\N	14.12	579
+586	CHARGER_01	1	2	12	\N	2026-07-01 08:29:01.841583	1.096	\N	\N	1	2026-07-01 08:24:11.419793	COMPLETED	\N	16.44	586
+581	CP_TEST_LOCATION	1	1	13	\N	2026-07-01 08:29:04.772016	1.133	\N	\N	1	2026-07-01 08:24:04.273504	COMPLETED	\N	17.00	581
+588	CP_TEST_LOCATION	1	2	14	\N	2026-07-01 08:29:04.800057	0.788	\N	\N	1	2026-07-01 08:24:14.329705	COMPLETED	\N	11.82	588
+583	adasd	1	1	15	\N	2026-07-01 08:29:07.688219	0.992	\N	\N	1	2026-07-01 08:24:07.258172	COMPLETED	\N	14.88	583
+589	adasd	1	2	16	\N	2026-07-01 08:29:07.715326	1.063	\N	\N	1	2026-07-01 08:24:17.310513	COMPLETED	\N	15.95	589
+585	CHARGER_003	1	1	17	\N	2026-07-01 08:29:10.662497	0.926	\N	\N	3	2026-07-01 08:24:10.258461	COMPLETED	\N	13.89	585
+590	CHARGER_003	1	2	18	\N	2026-07-01 08:29:10.690853	0.817	\N	\N	3	2026-07-01 08:24:20.314828	COMPLETED	\N	12.26	590
+587	CHARGER_004	1	1	19	\N	2026-07-01 08:29:13.698294	1.191	\N	\N	1	2026-07-01 08:24:13.247221	COMPLETED	\N	17.87	587
+591	CHARGER_004	1	2	20	\N	2026-07-01 08:29:13.728887	0.903	\N	\N	1	2026-07-01 08:24:23.310713	COMPLETED	\N	13.55	591
+596	CHARGER_003	1	2	2	\N	2026-07-01 08:49:18.659331	0.902	\N	\N	3	2026-07-01 08:44:28.149977	COMPLETED	\N	13.53	596
+593	adasd	1	1	3	\N	2026-07-01 08:49:21.003934	0.86	\N	\N	1	2026-07-01 08:44:20.504309	COMPLETED	\N	12.90	593
+598	adasd	1	2	4	\N	2026-07-01 08:49:21.027089	1.023	\N	\N	1	2026-07-01 08:44:30.56784	COMPLETED	\N	15.35	598
+600	CP_TEST_LOCATION	1	2	6	\N	2026-07-01 08:49:24.039521	1.356	\N	\N	1	2026-07-01 08:44:33.582611	COMPLETED	\N	20.34	600
+595	CHARGER_01	1	1	7	\N	2026-07-01 08:49:26.986606	1.036	\N	\N	1	2026-07-01 08:44:26.523687	COMPLETED	\N	15.54	595
+602	CHARGER_01	1	2	8	\N	2026-07-01 08:49:27.01429	1.204	\N	\N	1	2026-07-01 08:44:36.583549	COMPLETED	\N	18.06	602
+597	C0012	1	1	9	\N	2026-07-01 08:49:30.022878	1.146	\N	\N	3	2026-07-01 08:44:29.513759	COMPLETED	\N	17.19	597
+604	C0012	1	2	10	\N	2026-07-01 08:49:30.080734	0.959	\N	\N	3	2026-07-01 08:44:39.582545	COMPLETED	\N	14.39	604
+599	CP_001	1	1	11	\N	2026-07-01 08:49:32.963708	1.109	\N	\N	3	2026-07-01 08:44:32.511277	COMPLETED	\N	16.64	599
+601	CHARGER_007	1	1	13	\N	2026-07-01 08:49:35.971619	0.932	\N	\N	3	2026-07-01 08:44:35.509281	COMPLETED	\N	13.98	601
+603	CHARGER_006	1	1	15	\N	2026-07-01 08:49:39.006347	0.85	\N	\N	1	2026-07-01 08:44:38.536255	COMPLETED	\N	12.75	603
+605	CHARGER_005	1	1	17	\N	2026-07-01 08:49:42.003775	1.086	\N	\N	3	2026-07-01 08:44:41.522635	COMPLETED	\N	16.29	605
+607	CHARGER_004	1	1	19	\N	2026-07-01 08:49:45.041725	0.883	\N	\N	1	2026-07-01 08:44:44.572055	COMPLETED	\N	13.25	607
+594	CP_TEST_LOCATION	1	1	5	\N	2026-07-01 08:49:23.991324	1.324	\N	\N	1	2026-07-01 08:44:23.516339	COMPLETED	\N	19.86	594
+606	CP_001	1	2	12	\N	2026-07-01 08:49:32.996412	0.971	\N	\N	3	2026-07-01 08:44:42.563623	COMPLETED	\N	14.57	606
+608	CHARGER_007	1	2	14	\N	2026-07-01 08:49:35.996254	1.026	\N	\N	3	2026-07-01 08:44:45.564905	COMPLETED	\N	15.39	608
+609	CHARGER_006	1	2	16	\N	2026-07-01 08:49:39.032299	1.078	\N	\N	1	2026-07-01 08:44:48.594114	COMPLETED	\N	16.17	609
+610	CHARGER_005	1	2	18	\N	2026-07-01 08:49:42.027134	1.119	\N	\N	3	2026-07-01 08:44:51.585032	COMPLETED	\N	16.79	610
+611	CHARGER_004	1	2	20	\N	2026-07-01 08:49:45.071606	0.914	\N	\N	1	2026-07-01 08:44:54.637386	COMPLETED	\N	13.71	611
+612	CHARGER_007	1	1	1	\N	2026-07-01 09:10:04.528312	1.196	\N	\N	3	2026-07-01 09:05:03.63699	COMPLETED	\N	17.94	612
+617	CHARGER_007	1	2	2	\N	2026-07-01 09:10:04.597658	0.893	\N	\N	3	2026-07-01 09:05:13.973873	COMPLETED	\N	13.40	617
+613	CHARGER_006	1	1	3	\N	2026-07-01 09:10:04.80968	0.999	\N	\N	1	2026-07-01 09:05:04.0974	COMPLETED	\N	14.99	613
+618	CHARGER_006	1	2	4	\N	2026-07-01 09:10:04.850897	1.054	\N	\N	1	2026-07-01 09:05:14.219712	COMPLETED	\N	15.81	618
+614	CHARGER_005	1	1	5	\N	2026-07-01 09:10:07.604758	1.197	\N	\N	3	2026-07-01 09:05:07.004252	COMPLETED	\N	17.96	614
+620	CHARGER_005	1	2	6	\N	2026-07-01 09:10:07.632184	1.062	\N	\N	3	2026-07-01 09:05:17.082904	COMPLETED	\N	15.93	620
+615	CHARGER_004	1	1	7	\N	2026-07-01 09:10:10.642103	1.117	\N	\N	1	2026-07-01 09:05:10.038728	COMPLETED	\N	16.76	615
+622	CHARGER_004	1	2	8	\N	2026-07-01 09:10:10.66706	0.829	\N	\N	1	2026-07-01 09:05:20.135484	COMPLETED	\N	12.44	622
+616	CHARGER_003	1	1	9	\N	2026-07-01 09:10:13.646717	1.125	\N	\N	3	2026-07-01 09:05:13.024379	COMPLETED	\N	16.88	616
+624	CHARGER_003	1	2	10	\N	2026-07-01 09:10:13.675054	0.983	\N	\N	3	2026-07-01 09:05:23.100821	COMPLETED	\N	14.75	624
+619	adasd	1	1	11	\N	2026-07-01 09:10:16.658075	0.763	\N	\N	1	2026-07-01 09:05:16.008573	COMPLETED	\N	11.45	619
+626	adasd	1	2	12	\N	2026-07-01 09:10:16.684837	1.198	\N	\N	1	2026-07-01 09:05:26.084066	COMPLETED	\N	17.97	626
+621	CP_TEST_LOCATION	1	1	13	\N	2026-07-01 09:10:19.595526	0.967	\N	\N	1	2026-07-01 09:05:18.994334	COMPLETED	\N	14.51	621
+628	CP_TEST_LOCATION	1	2	14	\N	2026-07-01 09:10:19.633962	1.1	\N	\N	1	2026-07-01 09:05:29.071951	COMPLETED	\N	16.50	628
+623	CHARGER_01	1	1	15	\N	2026-07-01 09:10:22.811628	1.061	\N	\N	1	2026-07-01 09:05:21.988714	COMPLETED	\N	15.92	623
+629	CHARGER_01	1	2	16	\N	2026-07-01 09:10:22.844334	1.001	\N	\N	1	2026-07-01 09:05:32.061475	COMPLETED	\N	15.02	629
+625	C0012	1	1	17	\N	2026-07-01 09:10:25.650491	1.038	\N	\N	3	2026-07-01 09:05:24.987874	COMPLETED	\N	15.57	625
+630	C0012	1	2	18	\N	2026-07-01 09:10:25.67601	1.094	\N	\N	3	2026-07-01 09:05:35.049214	COMPLETED	\N	16.41	630
+627	CP_001	1	1	19	\N	2026-07-01 09:10:28.768593	1.029	\N	\N	3	2026-07-01 09:05:28.007576	COMPLETED	\N	15.44	627
+631	CP_001	1	2	20	\N	2026-07-01 09:10:28.840238	1.414	\N	\N	3	2026-07-01 09:05:38.075505	COMPLETED	\N	21.21	631
+632	CHARGER_003	1	1	1	\N	2026-07-01 09:19:34.54689	0.854	\N	\N	3	2026-07-01 09:14:34.005112	COMPLETED	\N	12.81	632
+636	CHARGER_003	1	2	2	\N	2026-07-01 09:19:34.585099	0.979	\N	\N	3	2026-07-01 09:14:44.08126	COMPLETED	\N	14.69	636
+633	CHARGER_004	1	1	3	\N	2026-07-01 09:19:36.921582	1.014	\N	\N	1	2026-07-01 09:14:36.398021	COMPLETED	\N	15.21	633
+638	CHARGER_004	1	2	4	\N	2026-07-01 09:19:36.955996	1.039	\N	\N	1	2026-07-01 09:14:46.477697	COMPLETED	\N	15.59	638
+634	CHARGER_005	1	1	5	\N	2026-07-01 09:19:39.949623	0.963	\N	\N	3	2026-07-01 09:14:39.402105	COMPLETED	\N	14.45	634
+640	CHARGER_005	1	2	6	\N	2026-07-01 09:19:39.977034	0.972	\N	\N	3	2026-07-01 09:14:49.475295	COMPLETED	\N	14.58	640
+635	CHARGER_006	1	1	7	\N	2026-07-01 09:19:42.963444	1.336	\N	\N	1	2026-07-01 09:14:42.41062	COMPLETED	\N	20.04	635
+642	CHARGER_006	1	2	8	\N	2026-07-01 09:19:42.995903	0.936	\N	\N	1	2026-07-01 09:14:52.483901	COMPLETED	\N	14.04	642
+637	CHARGER_007	1	1	9	\N	2026-07-01 09:19:45.927084	1.031	\N	\N	3	2026-07-01 09:14:45.403168	COMPLETED	\N	15.47	637
+644	CHARGER_007	1	2	10	\N	2026-07-01 09:19:45.954172	1.247	\N	\N	3	2026-07-01 09:14:55.484223	COMPLETED	\N	18.71	644
+639	CP_001	1	1	11	\N	2026-07-01 09:19:48.924797	1.083	\N	\N	3	2026-07-01 09:14:48.420034	COMPLETED	\N	16.25	639
+646	CP_001	1	2	12	\N	2026-07-01 09:19:48.948323	1.028	\N	\N	3	2026-07-01 09:14:58.494755	COMPLETED	\N	15.42	646
+641	C0012	1	1	13	\N	2026-07-01 09:19:51.894818	1.138	\N	\N	3	2026-07-01 09:14:51.375212	COMPLETED	\N	17.07	641
+648	C0012	1	2	14	\N	2026-07-01 09:19:51.919735	0.935	\N	\N	3	2026-07-01 09:15:01.448305	COMPLETED	\N	14.03	648
+643	CHARGER_01	1	1	15	\N	2026-07-01 09:19:54.937587	1.126	\N	\N	1	2026-07-01 09:14:54.429018	COMPLETED	\N	16.89	643
+649	CHARGER_01	1	2	16	\N	2026-07-01 09:19:54.961849	0.96	\N	\N	1	2026-07-01 09:15:04.50469	COMPLETED	\N	14.40	649
+645	CP_TEST_LOCATION	1	1	17	\N	2026-07-01 09:19:57.872896	1.103	\N	\N	1	2026-07-01 09:14:57.383921	COMPLETED	\N	16.55	645
+650	CP_TEST_LOCATION	1	2	18	\N	2026-07-01 09:19:57.900072	0.841	\N	\N	1	2026-07-01 09:15:07.446716	COMPLETED	\N	12.62	650
+647	adasd	1	1	19	\N	2026-07-01 09:20:00.955716	1.265	\N	\N	1	2026-07-01 09:15:00.391603	COMPLETED	\N	18.98	647
+651	adasd	1	2	20	\N	2026-07-01 09:20:00.980685	1.07	\N	\N	1	2026-07-01 09:15:10.446441	COMPLETED	\N	16.05	651
+653	CHARGER_004	1	1	3	\N	2026-07-01 09:29:05.797855	1.076	\N	\N	1	2026-07-01 09:24:05.349076	COMPLETED	\N	16.14	653
+658	CHARGER_004	1	2	4	\N	2026-07-01 09:29:05.821787	1.068	\N	\N	1	2026-07-01 09:24:15.415938	COMPLETED	\N	16.02	658
+654	CHARGER_005	1	1	5	\N	2026-07-01 09:29:08.841757	1.09	\N	\N	3	2026-07-01 09:24:08.367539	COMPLETED	\N	16.35	654
+660	CHARGER_005	1	2	6	\N	2026-07-01 09:29:08.870221	0.867	\N	\N	3	2026-07-01 09:24:18.415161	COMPLETED	\N	13.01	660
+655	CHARGER_006	1	1	7	\N	2026-07-01 09:29:11.829599	1.213	\N	\N	1	2026-07-01 09:24:11.352733	COMPLETED	\N	18.20	655
+662	CHARGER_006	1	2	8	\N	2026-07-01 09:29:11.859186	0.904	\N	\N	1	2026-07-01 09:24:21.401812	COMPLETED	\N	13.56	662
+659	CP_001	1	1	11	\N	2026-07-01 09:29:17.758471	0.812	\N	\N	3	2026-07-01 09:24:17.335116	COMPLETED	\N	12.18	659
+661	C0012	1	1	13	\N	2026-07-01 09:29:20.821511	0.955	\N	\N	3	2026-07-01 09:24:20.367144	COMPLETED	\N	14.33	661
+663	CHARGER_01	1	1	15	\N	2026-07-01 09:29:23.808378	1.269	\N	\N	1	2026-07-01 09:24:23.352403	COMPLETED	\N	19.04	663
+657	CHARGER_007	1	1	9	\N	2026-07-01 09:29:14.799628	1.102	\N	\N	3	2026-07-01 09:24:14.351847	COMPLETED	\N	16.53	657
+664	CHARGER_007	1	2	10	\N	2026-07-01 09:29:14.823953	0.956	\N	\N	3	2026-07-01 09:24:24.415462	COMPLETED	\N	14.34	664
+666	CP_001	1	2	12	\N	2026-07-01 09:29:17.788527	1.13	\N	\N	3	2026-07-01 09:24:27.383414	COMPLETED	\N	16.95	666
+668	C0012	1	2	14	\N	2026-07-01 09:29:20.849849	0.643	\N	\N	3	2026-07-01 09:24:30.412348	COMPLETED	\N	9.65	668
+669	CHARGER_01	1	2	16	\N	2026-07-01 09:29:23.830669	1.118	\N	\N	1	2026-07-01 09:24:33.409968	COMPLETED	\N	16.77	669
+665	CP_TEST_LOCATION	1	1	17	\N	2026-07-01 09:29:26.781218	0.878	\N	\N	1	2026-07-01 09:24:26.335079	COMPLETED	\N	13.17	665
+670	CP_TEST_LOCATION	1	2	18	\N	2026-07-01 09:29:26.801896	0.884	\N	\N	1	2026-07-01 09:24:36.392753	COMPLETED	\N	13.26	670
+667	adasd	1	1	19	\N	2026-07-01 09:29:29.875166	1.095	\N	\N	1	2026-07-01 09:24:29.34433	COMPLETED	\N	16.43	667
+671	adasd	1	2	20	\N	2026-07-01 09:29:29.902664	0.939	\N	\N	1	2026-07-01 09:24:39.424605	COMPLETED	\N	14.09	671
+672	adasd	1	1	1	\N	2026-07-01 09:37:29.500066	1.05	\N	\N	1	2026-07-01 09:32:29.056328	COMPLETED	\N	15.75	672
+676	adasd	1	2	2	\N	2026-07-01 09:37:29.525195	0.885	\N	\N	1	2026-07-01 09:32:39.117202	COMPLETED	\N	13.28	676
+673	CP_TEST_LOCATION	1	1	3	\N	2026-07-01 09:37:32.126561	1.113	\N	\N	1	2026-07-01 09:32:31.686947	COMPLETED	\N	16.70	673
+678	CP_TEST_LOCATION	1	2	4	\N	2026-07-01 09:37:32.144927	0.825	\N	\N	1	2026-07-01 09:32:41.747166	COMPLETED	\N	12.38	678
+674	CHARGER_01	1	1	5	\N	2026-07-01 09:37:35.180303	1.094	\N	\N	1	2026-07-01 09:32:34.711279	COMPLETED	\N	16.41	674
+680	CHARGER_01	1	2	6	\N	2026-07-01 09:37:35.199505	0.993	\N	\N	1	2026-07-01 09:32:44.757043	COMPLETED	\N	14.90	680
+675	C0012	1	1	7	\N	2026-07-01 09:37:38.1115	1.084	\N	\N	3	2026-07-01 09:32:37.685566	COMPLETED	\N	16.26	675
+682	C0012	1	2	8	\N	2026-07-01 09:37:38.134489	0.881	\N	\N	3	2026-07-01 09:32:47.738626	COMPLETED	\N	13.22	682
+677	CP_001	1	1	9	\N	2026-07-01 09:37:41.135349	1.05	\N	\N	3	2026-07-01 09:32:40.691438	COMPLETED	\N	15.75	677
+684	CP_001	1	2	10	\N	2026-07-01 09:37:41.161581	1.044	\N	\N	3	2026-07-01 09:32:50.736903	COMPLETED	\N	15.66	684
+679	CHARGER_007	1	1	11	\N	2026-07-01 09:37:44.172808	0.832	\N	\N	3	2026-07-01 09:32:43.713265	COMPLETED	\N	12.48	679
+686	CHARGER_007	1	2	12	\N	2026-07-01 09:37:44.195648	0.845	\N	\N	3	2026-07-01 09:32:53.768879	COMPLETED	\N	12.68	686
+681	CHARGER_006	1	1	13	\N	2026-07-01 09:37:47.114286	1.201	\N	\N	1	2026-07-01 09:32:46.683778	COMPLETED	\N	18.02	681
+688	CHARGER_006	1	2	14	\N	2026-07-01 09:37:47.138949	1.065	\N	\N	1	2026-07-01 09:32:56.73631	COMPLETED	\N	15.98	688
+683	CHARGER_005	1	1	15	\N	2026-07-01 09:37:50.22216	0.944	\N	\N	3	2026-07-01 09:32:49.704339	COMPLETED	\N	14.16	683
+689	CHARGER_005	1	2	16	\N	2026-07-01 09:37:50.251665	0.945	\N	\N	3	2026-07-01 09:32:59.769888	COMPLETED	\N	14.18	689
+685	CHARGER_004	1	1	17	\N	2026-07-01 09:37:53.144621	0.807	\N	\N	1	2026-07-01 09:32:52.70242	COMPLETED	\N	12.11	685
+690	CHARGER_004	1	2	18	\N	2026-07-01 09:37:53.169848	0.881	\N	\N	1	2026-07-01 09:33:02.762659	COMPLETED	\N	13.22	690
+687	CHARGER_003	1	1	19	\N	2026-07-01 09:37:56.148582	1.195	\N	\N	3	2026-07-01 09:32:55.692897	COMPLETED	\N	17.93	687
+691	CHARGER_003	1	2	20	\N	2026-07-01 09:37:56.17026	1.153	\N	\N	3	2026-07-01 09:33:05.749406	COMPLETED	\N	17.30	691
+825	CHARGER_003	1	1	3	\N	2026-07-03 09:55:07.346294	1.024	\N	\N	3	2026-07-03 09:50:06.905837	COMPLETED	\N	15.36	825
+828	CHARGER_004	1	2	2	\N	2026-07-03 09:55:05.760561	0.771	\N	\N	1	2026-07-03 09:50:15.32864	COMPLETED	\N	11.57	828
+832	adasd	1	2	6	\N	2026-07-03 09:55:10.351029	0.925	\N	\N	1	2026-07-03 09:50:19.954091	COMPLETED	\N	13.88	832
+826	adasd	1	1	5	\N	2026-07-03 09:55:10.330049	1.257	\N	\N	1	2026-07-03 09:50:09.889857	COMPLETED	\N	18.86	826
+830	CHARGER_003	1	2	4	\N	2026-07-03 09:55:07.364376	1.004	\N	\N	3	2026-07-03 09:50:16.965846	COMPLETED	\N	15.06	830
+827	CP_TEST_LOCATION	1	1	7	\N	2026-07-03 09:55:13.341177	1.091	\N	\N	1	2026-07-03 09:50:12.881649	COMPLETED	\N	16.37	827
+834	CP_TEST_LOCATION	1	2	8	\N	2026-07-03 09:55:13.36657	1.199	\N	\N	1	2026-07-03 09:50:22.955571	COMPLETED	\N	17.99	834
+829	CHARGER_01	1	1	9	\N	2026-07-03 09:55:16.301641	1.165	\N	\N	1	2026-07-03 09:50:15.864443	COMPLETED	\N	17.48	829
+836	CHARGER_01	1	2	10	\N	2026-07-03 09:55:16.32721	0.997	\N	\N	1	2026-07-03 09:50:25.921116	COMPLETED	\N	14.96	836
+831	C0012	1	1	11	\N	2026-07-03 09:55:19.331306	1.074	\N	\N	3	2026-07-03 09:50:18.865389	COMPLETED	\N	16.11	831
+838	C0012	1	2	12	\N	2026-07-03 09:55:19.360978	1.047	\N	\N	3	2026-07-03 09:50:28.930092	COMPLETED	\N	15.71	838
+833	CP_001	1	1	13	\N	2026-07-03 09:55:22.350542	1.081	\N	\N	3	2026-07-03 09:50:21.875321	COMPLETED	\N	16.22	833
+840	CP_001	1	2	14	\N	2026-07-03 09:55:22.378761	0.929	\N	\N	3	2026-07-03 09:50:31.938212	COMPLETED	\N	13.94	840
+835	CHARGER_007	1	1	15	\N	2026-07-03 09:55:25.285469	0.769	\N	\N	3	2026-07-03 09:50:24.877324	COMPLETED	\N	11.54	835
+841	CHARGER_007	1	2	16	\N	2026-07-03 09:55:25.314038	0.739	\N	\N	3	2026-07-03 09:50:34.927433	COMPLETED	\N	11.09	841
+837	CHARGER_006	1	1	17	\N	2026-07-03 09:55:28.278237	0.812	\N	\N	1	2026-07-03 09:50:27.858286	COMPLETED	\N	12.18	837
+842	CHARGER_006	1	2	18	\N	2026-07-03 09:55:28.306767	1.153	\N	\N	1	2026-07-03 09:50:37.919865	COMPLETED	\N	17.30	842
+839	CHARGER_005	1	1	19	\N	2026-07-03 09:55:31.423068	1.039	\N	\N	3	2026-07-03 09:50:30.858191	COMPLETED	\N	15.59	839
+843	CHARGER_005	1	2	20	\N	2026-07-03 09:55:31.449552	1.104	\N	\N	3	2026-07-03 09:50:40.916775	COMPLETED	\N	16.56	843
+888	adasd	1	2	2	\N	2026-07-03 11:47:54.992006	0.761	\N	\N	1	2026-07-03 11:43:04.569599	COMPLETED	\N	11.42	888
+886	CHARGER_01	1	1	5	\N	2026-07-03 11:48:00.21394	1.035	\N	\N	1	2026-07-03 11:42:59.73914	COMPLETED	\N	15.53	886
+887	C0012	1	1	7	\N	2026-07-03 11:48:03.315433	0.906	\N	\N	3	2026-07-03 11:43:02.747741	COMPLETED	\N	13.59	887
+889	CP_001	1	1	9	\N	2026-07-03 11:48:06.255286	1.13	\N	\N	3	2026-07-03 11:43:05.758518	COMPLETED	\N	16.95	889
+944	adasd	1	1	1	\N	2026-07-06 08:56:40.136417	1.432	\N	\N	1	2026-07-06 08:51:39.18835	COMPLETED	\N	21.48	944
+949	adasd	1	2	2	\N	2026-07-06 08:56:40.17907	1.006	\N	\N	1	2026-07-06 08:51:49.574511	COMPLETED	\N	15.09	949
+950	CP_TEST_LOCATION	1	2	4	\N	2026-07-06 08:56:40.502599	0.991	\N	\N	1	2026-07-06 08:51:49.761733	COMPLETED	\N	14.87	950
+952	CHARGER_01	1	2	6	\N	2026-07-06 08:56:43.264636	0.869	\N	\N	1	2026-07-06 08:51:52.461591	COMPLETED	\N	13.04	952
+947	C0012	1	1	7	\N	2026-07-06 08:56:46.208838	0.834	\N	\N	3	2026-07-06 08:51:45.37016	COMPLETED	\N	12.51	947
+954	C0012	1	2	8	\N	2026-07-06 08:56:46.277164	1.016	\N	\N	3	2026-07-06 08:51:55.436949	COMPLETED	\N	15.24	954
+948	CP_001	1	1	9	\N	2026-07-06 08:56:49.355166	0.962	\N	\N	3	2026-07-06 08:51:48.389998	COMPLETED	\N	14.43	948
+956	CP_001	1	2	10	\N	2026-07-06 08:56:49.431938	0.979	\N	\N	3	2026-07-06 08:51:58.446293	COMPLETED	\N	14.69	956
+951	CHARGER_007	1	1	11	\N	2026-07-06 08:56:52.036596	1.192	\N	\N	3	2026-07-06 08:51:51.362679	COMPLETED	\N	17.88	951
+958	CHARGER_007	1	2	12	\N	2026-07-06 08:56:52.085577	0.968	\N	\N	3	2026-07-06 08:52:01.43403	COMPLETED	\N	14.52	958
+953	CHARGER_006	1	1	13	\N	2026-07-06 08:56:55.170187	1.089	\N	\N	1	2026-07-06 08:51:54.414969	COMPLETED	\N	16.34	953
+960	CHARGER_006	1	2	14	\N	2026-07-06 08:56:55.27102	1.031	\N	\N	1	2026-07-06 08:52:04.510334	COMPLETED	\N	15.47	960
+955	CHARGER_005	1	1	15	\N	2026-07-06 08:56:58.466846	1.058	\N	\N	3	2026-07-06 08:51:57.547602	COMPLETED	\N	15.87	955
+961	CHARGER_005	1	2	16	\N	2026-07-06 08:56:58.515712	0.95	\N	\N	3	2026-07-06 08:52:07.760372	COMPLETED	\N	14.25	961
+957	CHARGER_004	1	1	17	\N	2026-07-06 08:57:01.32859	1.133	\N	\N	1	2026-07-06 08:52:00.435843	COMPLETED	\N	17.00	957
+962	CHARGER_004	1	2	18	\N	2026-07-06 08:57:01.369197	0.938	\N	\N	1	2026-07-06 08:52:10.553748	COMPLETED	\N	14.07	962
+959	CHARGER_003	1	1	19	\N	2026-07-06 08:57:04.905287	1.242	\N	\N	3	2026-07-06 08:52:03.769902	COMPLETED	\N	18.63	959
+963	CHARGER_003	1	2	20	\N	2026-07-06 08:57:04.946867	0.918	\N	\N	3	2026-07-06 08:52:14.051426	COMPLETED	\N	13.77	963
+968	CHARGER_006	1	1	9	\N	2026-07-07 05:50:16.726675	1.101	\N	\N	1	2026-07-07 05:45:16.190232	COMPLETED	\N	16.52	968
+964	adasd	1	1	1	\N	2026-07-07 05:50:07.331597	1.145	\N	\N	1	2026-07-07 05:45:06.449003	COMPLETED	\N	17.18	964
+977	CHARGER_01	1	1	17	\N	2026-07-07 05:50:28.734742	1.027	\N	\N	1	2026-07-07 05:45:28.179522	COMPLETED	\N	15.41	977
+969	adasd	1	2	2	\N	2026-07-07 05:50:07.385761	1.004	\N	\N	1	2026-07-07 05:45:16.842664	COMPLETED	\N	15.06	969
+976	CHARGER_006	1	2	10	\N	2026-07-07 05:50:16.757908	1.255	\N	\N	1	2026-07-07 05:45:26.268498	COMPLETED	\N	18.83	976
+965	CHARGER_003	1	1	3	\N	2026-07-07 05:50:07.743657	1.208	\N	\N	3	2026-07-07 05:45:07.188293	COMPLETED	\N	18.12	965
+970	CHARGER_003	1	2	4	\N	2026-07-07 05:50:07.769297	0.935	\N	\N	3	2026-07-07 05:45:17.257059	COMPLETED	\N	14.03	970
+971	CHARGER_007	1	1	11	\N	2026-07-07 05:50:19.822725	1.131	\N	\N	3	2026-07-07 05:45:19.19923	COMPLETED	\N	16.97	971
+966	CHARGER_004	1	1	5	\N	2026-07-07 05:50:10.809239	0.898	\N	\N	1	2026-07-07 05:45:10.209815	COMPLETED	\N	13.47	966
+982	CHARGER_01	1	2	18	\N	2026-07-07 05:50:28.759596	1.049	\N	\N	1	2026-07-07 05:45:38.248504	COMPLETED	\N	15.74	982
+972	CHARGER_004	1	2	6	\N	2026-07-07 05:50:10.833853	1.098	\N	\N	1	2026-07-07 05:45:20.287231	COMPLETED	\N	16.47	972
+978	CHARGER_007	1	2	12	\N	2026-07-07 05:50:19.84745	1.078	\N	\N	3	2026-07-07 05:45:29.265371	COMPLETED	\N	16.17	978
+967	CHARGER_005	1	1	7	\N	2026-07-07 05:50:13.904616	0.844	\N	\N	3	2026-07-07 05:45:13.243195	COMPLETED	\N	12.66	967
+974	CHARGER_005	1	2	8	\N	2026-07-07 05:50:13.927844	0.908	\N	\N	3	2026-07-07 05:45:23.365489	COMPLETED	\N	13.62	974
+979	CP_TEST_LOCATION	1	1	19	\N	2026-07-07 05:50:31.714754	1.058	\N	\N	1	2026-07-07 05:45:31.183578	COMPLETED	\N	15.87	979
+973	CP_001	1	1	13	\N	2026-07-07 05:50:22.815649	1.102	\N	\N	3	2026-07-07 05:45:22.187331	COMPLETED	\N	16.53	973
+980	CP_001	1	2	14	\N	2026-07-07 05:50:22.83928	0.994	\N	\N	3	2026-07-07 05:45:32.248662	COMPLETED	\N	14.91	980
+983	CP_TEST_LOCATION	1	2	20	\N	2026-07-07 05:50:31.742809	1.039	\N	\N	1	2026-07-07 05:45:41.230342	COMPLETED	\N	15.59	983
+975	C0012	1	1	15	\N	2026-07-07 05:50:25.703248	1.092	\N	\N	3	2026-07-07 05:45:25.170903	COMPLETED	\N	16.38	975
+981	C0012	1	2	16	\N	2026-07-07 05:50:25.730382	0.977	\N	\N	3	2026-07-07 05:45:35.227561	COMPLETED	\N	14.66	981
+984	adasd	1	1	1	\N	2026-07-07 08:11:16.448293	0.921	\N	\N	1	2026-07-07 08:06:15.250341	COMPLETED	\N	13.82	984
+989	adasd	1	2	2	\N	2026-07-07 08:11:16.535825	0.795	\N	\N	1	2026-07-07 08:06:25.682278	COMPLETED	\N	11.93	989
+985	CHARGER_003	1	1	3	\N	2026-07-07 08:11:17.351384	0.935	\N	\N	3	2026-07-07 08:06:16.460289	COMPLETED	\N	14.03	985
+990	CHARGER_003	1	2	4	\N	2026-07-07 08:11:17.404138	1.038	\N	\N	3	2026-07-07 08:06:26.579813	COMPLETED	\N	15.57	990
+986	CHARGER_004	1	1	5	\N	2026-07-07 08:11:20.346738	1.079	\N	\N	1	2026-07-07 08:06:19.395301	COMPLETED	\N	16.19	986
+992	CHARGER_004	1	2	6	\N	2026-07-07 08:11:20.398274	1.342	\N	\N	1	2026-07-07 08:06:29.516096	COMPLETED	\N	20.13	992
+987	CHARGER_005	1	1	7	\N	2026-07-07 08:11:23.310413	0.903	\N	\N	3	2026-07-07 08:06:22.397933	COMPLETED	\N	13.55	987
+994	CHARGER_005	1	2	8	\N	2026-07-07 08:11:23.36714	0.862	\N	\N	3	2026-07-07 08:06:32.528998	COMPLETED	\N	12.93	994
+988	CHARGER_006	1	1	9	\N	2026-07-07 08:11:26.304441	1.103	\N	\N	1	2026-07-07 08:06:25.420704	COMPLETED	\N	16.55	988
+991	CHARGER_007	1	1	11	\N	2026-07-07 08:11:29.276355	1.116	\N	\N	3	2026-07-07 08:06:28.418033	COMPLETED	\N	16.74	991
+998	CHARGER_007	1	2	12	\N	2026-07-07 08:11:29.327742	0.898	\N	\N	3	2026-07-07 08:06:38.543752	COMPLETED	\N	13.47	998
+993	CP_001	1	1	13	\N	2026-07-07 08:11:32.269597	0.995	\N	\N	3	2026-07-07 08:06:31.384012	COMPLETED	\N	14.93	993
+1000	CP_001	1	2	14	\N	2026-07-07 08:11:32.331686	0.963	\N	\N	3	2026-07-07 08:06:41.496957	COMPLETED	\N	14.45	1000
+995	C0012	1	1	15	\N	2026-07-07 08:11:35.203082	0.901	\N	\N	3	2026-07-07 08:06:34.386713	COMPLETED	\N	13.52	995
+1001	C0012	1	2	16	\N	2026-07-07 08:11:35.260603	1.053	\N	\N	3	2026-07-07 08:06:44.511555	COMPLETED	\N	15.80	1001
+1002	CHARGER_01	1	2	18	\N	2026-07-07 08:11:38.308079	0.823	\N	\N	1	2026-07-07 08:06:47.5175	COMPLETED	\N	12.35	1002
+999	CP_TEST_LOCATION	1	1	19	\N	2026-07-07 08:11:41.256993	1.278	\N	\N	1	2026-07-07 08:06:40.378137	COMPLETED	\N	19.17	999
+1003	CP_TEST_LOCATION	1	2	20	\N	2026-07-07 08:11:41.311392	0.711	\N	\N	1	2026-07-07 08:06:50.506273	COMPLETED	\N	10.67	1003
+996	CHARGER_006	1	2	10	\N	2026-07-07 08:11:26.358263	0.979	\N	\N	1	2026-07-07 08:06:35.535622	COMPLETED	\N	14.69	996
+997	CHARGER_01	1	1	17	\N	2026-07-07 08:11:38.252061	1.126	\N	\N	1	2026-07-07 08:06:37.403161	COMPLETED	\N	16.89	997
+1036	adasd	1	2	10	\N	2026-07-07 08:35:28.706636	1.207	\N	\N	1	2026-07-07 08:30:38.240053	COMPLETED	\N	18.11	1036
+1004	CP_001	1	1	1	\N	2026-07-07 08:29:22.115151	1.355	\N	\N	3	2026-07-07 08:24:21.284042	COMPLETED	\N	20.33	1004
+1017	CHARGER_006	1	1	17	\N	2026-07-07 08:29:44.163836	1.076	\N	\N	1	2026-07-07 08:24:43.556363	COMPLETED	\N	16.14	1017
+1009	CP_001	1	2	2	\N	2026-07-07 08:29:22.21331	1.108	\N	\N	3	2026-07-07 08:24:31.576133	COMPLETED	\N	16.62	1009
+1030	CHARGER_005	1	2	4	\N	2026-07-07 08:35:19.691488	1.262	\N	\N	3	2026-07-07 08:30:29.226993	COMPLETED	\N	18.93	1030
+1005	C0012	1	1	3	\N	2026-07-07 08:29:23.147436	1.252	\N	\N	3	2026-07-07 08:24:22.565754	COMPLETED	\N	18.78	1005
+1022	CHARGER_006	1	2	18	\N	2026-07-07 08:29:44.195992	0.957	\N	\N	1	2026-07-07 08:24:53.64674	COMPLETED	\N	14.36	1022
+1010	C0012	1	2	4	\N	2026-07-07 08:29:23.185999	0.708	\N	\N	3	2026-07-07 08:24:32.632692	COMPLETED	\N	10.62	1010
+1041	C0012	1	2	16	\N	2026-07-07 08:35:37.742008	0.967	\N	\N	3	2026-07-07 08:30:47.254815	COMPLETED	\N	14.51	1041
+1006	CHARGER_01	1	1	5	\N	2026-07-07 08:29:26.167563	1.084	\N	\N	1	2026-07-07 08:24:25.544348	COMPLETED	\N	16.26	1006
+1019	CHARGER_007	1	1	19	\N	2026-07-07 08:29:47.226601	1.286	\N	\N	3	2026-07-07 08:24:46.57705	COMPLETED	\N	19.29	1019
+1012	CHARGER_01	1	2	6	\N	2026-07-07 08:29:26.202609	1.319	\N	\N	1	2026-07-07 08:24:35.632013	COMPLETED	\N	19.79	1012
+1026	CHARGER_004	1	1	5	\N	2026-07-07 08:35:22.683915	1.009	\N	\N	1	2026-07-07 08:30:22.200998	COMPLETED	\N	15.14	1026
+1007	CP_TEST_LOCATION	1	1	7	\N	2026-07-07 08:29:29.126398	1.193	\N	\N	1	2026-07-07 08:24:28.557158	COMPLETED	\N	17.90	1007
+1023	CHARGER_007	1	2	20	\N	2026-07-07 08:29:47.255784	0.888	\N	\N	3	2026-07-07 08:24:56.662334	COMPLETED	\N	13.32	1023
+1014	CP_TEST_LOCATION	1	2	8	\N	2026-07-07 08:29:29.15925	0.911	\N	\N	1	2026-07-07 08:24:38.627226	COMPLETED	\N	13.67	1014
+1008	adasd	1	1	9	\N	2026-07-07 08:29:32.169481	1.013	\N	\N	1	2026-07-07 08:24:31.546813	COMPLETED	\N	15.20	1008
+1016	adasd	1	2	10	\N	2026-07-07 08:29:32.20174	0.878	\N	\N	1	2026-07-07 08:24:41.63172	COMPLETED	\N	13.17	1016
+1011	CHARGER_003	1	1	11	\N	2026-07-07 08:29:35.221003	0.96	\N	\N	3	2026-07-07 08:24:34.575794	COMPLETED	\N	14.40	1011
+1018	CHARGER_003	1	2	12	\N	2026-07-07 08:29:35.247781	1.253	\N	\N	3	2026-07-07 08:24:44.685463	COMPLETED	\N	18.80	1018
+1013	CHARGER_004	1	1	13	\N	2026-07-07 08:29:38.14262	1.201	\N	\N	1	2026-07-07 08:24:37.534404	COMPLETED	\N	18.02	1013
+1020	CHARGER_004	1	2	14	\N	2026-07-07 08:29:38.173349	0.864	\N	\N	1	2026-07-07 08:24:47.599683	COMPLETED	\N	12.96	1020
+1015	CHARGER_005	1	1	15	\N	2026-07-07 08:29:41.215617	1.141	\N	\N	3	2026-07-07 08:24:40.540352	COMPLETED	\N	17.12	1015
+1021	CHARGER_005	1	2	16	\N	2026-07-07 08:29:41.250639	1.15	\N	\N	3	2026-07-07 08:24:50.61127	COMPLETED	\N	17.25	1021
+1031	CP_TEST_LOCATION	1	1	11	\N	2026-07-07 08:35:31.686234	1.169	\N	\N	1	2026-07-07 08:30:31.182964	COMPLETED	\N	17.54	1031
+1024	CHARGER_006	1	1	1	\N	2026-07-07 08:35:17.020673	1.136	\N	\N	1	2026-07-07 08:30:16.503193	COMPLETED	\N	17.04	1024
+1032	CHARGER_004	1	2	6	\N	2026-07-07 08:35:22.713021	0.881	\N	\N	1	2026-07-07 08:30:32.274588	COMPLETED	\N	13.22	1032
+1028	CHARGER_006	1	2	2	\N	2026-07-07 08:35:17.052687	0.815	\N	\N	1	2026-07-07 08:30:26.571366	COMPLETED	\N	12.23	1028
+1025	CHARGER_005	1	1	3	\N	2026-07-07 08:35:19.664565	1.253	\N	\N	3	2026-07-07 08:30:19.171951	COMPLETED	\N	18.80	1025
+1027	CHARGER_003	1	1	7	\N	2026-07-07 08:35:25.664743	0.903	\N	\N	3	2026-07-07 08:30:25.165348	COMPLETED	\N	13.55	1027
+1038	CP_TEST_LOCATION	1	2	12	\N	2026-07-07 08:35:31.712028	0.786	\N	\N	1	2026-07-07 08:30:41.250682	COMPLETED	\N	11.79	1038
+1034	CHARGER_003	1	2	8	\N	2026-07-07 08:35:25.690271	1.204	\N	\N	3	2026-07-07 08:30:35.225321	COMPLETED	\N	18.06	1034
+1037	CP_001	1	1	17	\N	2026-07-07 08:35:40.662329	1.015	\N	\N	3	2026-07-07 08:30:40.167111	COMPLETED	\N	15.23	1037
+1029	adasd	1	1	9	\N	2026-07-07 08:35:28.678666	1.076	\N	\N	1	2026-07-07 08:30:28.174758	COMPLETED	\N	16.14	1029
+1033	CHARGER_01	1	1	13	\N	2026-07-07 08:35:34.71356	1.154	\N	\N	1	2026-07-07 08:30:34.172427	COMPLETED	\N	17.31	1033
+1042	CP_001	1	2	18	\N	2026-07-07 08:35:40.689398	1.025	\N	\N	3	2026-07-07 08:30:50.223931	COMPLETED	\N	15.38	1042
+1040	CHARGER_01	1	2	14	\N	2026-07-07 08:35:34.746689	1	\N	\N	1	2026-07-07 08:30:44.238488	COMPLETED	\N	15.00	1040
+1035	C0012	1	1	15	\N	2026-07-07 08:35:37.710437	0.844	\N	\N	3	2026-07-07 08:30:37.19358	COMPLETED	\N	12.66	1035
+1039	CHARGER_007	1	1	19	\N	2026-07-07 08:35:43.718412	1.095	\N	\N	3	2026-07-07 08:30:43.173473	COMPLETED	\N	16.43	1039
+1043	CHARGER_007	1	2	20	\N	2026-07-07 08:35:43.752221	1.161	\N	\N	3	2026-07-07 08:30:53.252353	COMPLETED	\N	17.42	1043
+1048	CHARGER_003	1	2	2	\N	2026-07-07 08:42:56.517658	0.879	\N	\N	3	2026-07-07 08:38:06.012063	COMPLETED	\N	13.19	1048
+1045	CHARGER_004	1	1	3	\N	2026-07-07 08:42:59.15841	1.027	\N	\N	1	2026-07-07 08:37:58.630185	COMPLETED	\N	15.41	1045
+1050	CHARGER_004	1	2	4	\N	2026-07-07 08:42:59.182548	1.096	\N	\N	1	2026-07-07 08:38:08.68177	COMPLETED	\N	16.44	1050
+1046	CHARGER_005	1	1	5	\N	2026-07-07 08:43:02.139923	1.084	\N	\N	3	2026-07-07 08:38:01.620045	COMPLETED	\N	16.26	1046
+1047	CHARGER_006	1	1	7	\N	2026-07-07 08:43:05.297	1.002	\N	\N	1	2026-07-07 08:38:04.642808	COMPLETED	\N	15.03	1047
+1054	CHARGER_006	1	2	8	\N	2026-07-07 08:43:05.318562	1.156	\N	\N	1	2026-07-07 08:38:14.704928	COMPLETED	\N	17.34	1054
+1049	CHARGER_007	1	1	9	\N	2026-07-07 08:43:08.152468	1.018	\N	\N	3	2026-07-07 08:38:07.625793	COMPLETED	\N	15.27	1049
+1056	CHARGER_007	1	2	10	\N	2026-07-07 08:43:08.176572	1.249	\N	\N	3	2026-07-07 08:38:17.685438	COMPLETED	\N	18.74	1056
+1051	CP_001	1	1	11	\N	2026-07-07 08:43:11.162018	1.09	\N	\N	3	2026-07-07 08:38:10.638185	COMPLETED	\N	16.35	1051
+1058	CP_001	1	2	12	\N	2026-07-07 08:43:11.18467	1.233	\N	\N	3	2026-07-07 08:38:20.687616	COMPLETED	\N	18.50	1058
+1060	C0012	1	2	14	\N	2026-07-07 08:43:14.255982	1.183	\N	\N	3	2026-07-07 08:38:23.702379	COMPLETED	\N	17.75	1060
+1055	CHARGER_01	1	1	15	\N	2026-07-07 08:43:17.134366	1.184	\N	\N	1	2026-07-07 08:38:16.637185	COMPLETED	\N	17.76	1055
+1057	CP_TEST_LOCATION	1	1	17	\N	2026-07-07 08:43:20.217012	1.111	\N	\N	1	2026-07-07 08:38:19.663982	COMPLETED	\N	16.67	1057
+1059	adasd	1	1	19	\N	2026-07-07 08:43:23.203873	0.966	\N	\N	1	2026-07-07 08:38:22.637449	COMPLETED	\N	14.49	1059
+1044	CHARGER_003	1	1	1	\N	2026-07-07 08:42:56.481941	1.136	\N	\N	3	2026-07-07 08:37:55.96626	COMPLETED	\N	17.04	1044
+1052	CHARGER_005	1	2	6	\N	2026-07-07 08:43:02.164262	0.889	\N	\N	3	2026-07-07 08:38:11.682132	COMPLETED	\N	13.34	1052
+1053	C0012	1	1	13	\N	2026-07-07 08:43:14.232474	1.026	\N	\N	3	2026-07-07 08:38:13.6343	COMPLETED	\N	15.39	1053
+1061	CHARGER_01	1	2	16	\N	2026-07-07 08:43:17.156967	1.139	\N	\N	1	2026-07-07 08:38:26.693056	COMPLETED	\N	17.09	1061
+1062	CP_TEST_LOCATION	1	2	18	\N	2026-07-07 08:43:20.2397	0.755	\N	\N	1	2026-07-07 08:38:29.71713	COMPLETED	\N	11.33	1062
+1073	CHARGER_004	1	1	11	\N	2026-07-07 09:03:59.159903	1.047	\N	\N	1	2026-07-07 08:58:58.64013	COMPLETED	\N	15.71	1073
+1063	adasd	1	2	20	\N	2026-07-07 08:43:23.239865	0.969	\N	\N	1	2026-07-07 08:38:32.706362	COMPLETED	\N	14.54	1063
+1064	CHARGER_01	1	1	1	\N	2026-07-07 08:56:22.817077	0	\N	\N	1	2026-07-07 08:46:22.456495	COMPLETED	\N	0.00	1064
+1065	CHARGER_01	1	2	2	\N	2026-07-07 08:56:22.818818	0	\N	\N	1	2026-07-07 08:46:22.56465	COMPLETED	\N	0.00	1065
+1066	C0012	1	1	1	\N	2026-07-07 09:03:44.658637	0.867	\N	\N	3	2026-07-07 08:58:44.118039	COMPLETED	\N	13.01	1066
+1080	CHARGER_004	1	2	12	\N	2026-07-07 09:03:59.181094	0.938	\N	\N	1	2026-07-07 08:59:08.702828	COMPLETED	\N	14.07	1080
+1070	C0012	1	2	2	\N	2026-07-07 09:03:44.685295	0.985	\N	\N	3	2026-07-07 08:58:54.180318	COMPLETED	\N	14.78	1070
+1067	CHARGER_01	1	1	3	\N	2026-07-07 09:03:47.180618	0.908	\N	\N	1	2026-07-07 08:58:46.628768	COMPLETED	\N	13.62	1067
+1075	CHARGER_005	1	1	13	\N	2026-07-07 09:04:02.270049	1.126	\N	\N	3	2026-07-07 08:59:01.6539	COMPLETED	\N	16.89	1075
+1072	CHARGER_01	1	2	4	\N	2026-07-07 09:03:47.20639	1.314	\N	\N	1	2026-07-07 08:58:56.695467	COMPLETED	\N	19.71	1072
+1068	CP_TEST_LOCATION	1	1	5	\N	2026-07-07 09:03:50.400918	0.824	\N	\N	1	2026-07-07 08:58:49.667972	COMPLETED	\N	12.36	1068
+1082	CHARGER_005	1	2	14	\N	2026-07-07 09:04:02.292915	1.228	\N	\N	3	2026-07-07 08:59:11.722766	COMPLETED	\N	18.42	1082
+1074	CP_TEST_LOCATION	1	2	6	\N	2026-07-07 09:03:50.430933	0.824	\N	\N	1	2026-07-07 08:58:59.718877	COMPLETED	\N	12.36	1074
+1069	adasd	1	1	7	\N	2026-07-07 09:03:53.298469	0.913	\N	\N	1	2026-07-07 08:58:52.663869	COMPLETED	\N	13.70	1069
+1077	CHARGER_006	1	1	15	\N	2026-07-07 09:04:05.263911	1.17	\N	\N	1	2026-07-07 08:59:04.655566	COMPLETED	\N	17.55	1077
+1076	adasd	1	2	8	\N	2026-07-07 09:03:53.327536	0.971	\N	\N	1	2026-07-07 08:59:02.724302	COMPLETED	\N	14.57	1076
+1071	CHARGER_003	1	1	9	\N	2026-07-07 09:03:56.183823	1.051	\N	\N	3	2026-07-07 08:58:55.634311	COMPLETED	\N	15.77	1071
+1083	CHARGER_006	1	2	16	\N	2026-07-07 09:04:05.288838	0.919	\N	\N	1	2026-07-07 08:59:14.718901	COMPLETED	\N	13.79	1083
+1078	CHARGER_003	1	2	10	\N	2026-07-07 09:03:56.212894	0.83	\N	\N	3	2026-07-07 08:59:05.682664	COMPLETED	\N	12.45	1078
+1079	CHARGER_007	1	1	17	\N	2026-07-07 09:04:08.200995	0.988	\N	\N	3	2026-07-07 08:59:07.650479	COMPLETED	\N	14.82	1079
+1084	CHARGER_007	1	2	18	\N	2026-07-07 09:04:08.224393	1.194	\N	\N	3	2026-07-07 08:59:17.709609	COMPLETED	\N	17.91	1084
+1081	CP_001	1	1	19	\N	2026-07-07 09:04:11.210986	0.96	\N	\N	3	2026-07-07 08:59:10.634252	COMPLETED	\N	14.40	1081
+1085	CP_001	1	2	20	\N	2026-07-07 09:04:11.234941	1.034	\N	\N	3	2026-07-07 08:59:20.687361	COMPLETED	\N	15.51	1085
+1092	CP_TEST_LOCATION	1	2	4	\N	2026-07-07 09:16:23.768445	0.945	\N	\N	1	2026-07-07 09:11:33.235803	COMPLETED	\N	14.18	1092
+1086	adasd	1	1	1	\N	2026-07-07 09:16:21.031649	0.948	\N	\N	1	2026-07-07 09:11:20.487671	COMPLETED	\N	14.22	1086
+1089	C0012	1	1	7	\N	2026-07-07 09:16:29.710957	1.314	\N	\N	3	2026-07-07 09:11:29.176748	COMPLETED	\N	19.71	1089
+1090	adasd	1	2	2	\N	2026-07-07 09:16:21.072248	0.9	\N	\N	1	2026-07-07 09:11:30.553347	COMPLETED	\N	13.50	1090
+1088	CHARGER_01	1	1	5	\N	2026-07-07 09:16:27.131898	1.075	\N	\N	1	2026-07-07 09:11:26.628371	COMPLETED	\N	16.13	1088
+1087	CP_TEST_LOCATION	1	1	3	\N	2026-07-07 09:16:23.7388	0.948	\N	\N	1	2026-07-07 09:11:23.163542	COMPLETED	\N	14.22	1087
+1098	CP_001	1	2	10	\N	2026-07-07 09:16:32.663731	0.83	\N	\N	3	2026-07-07 09:11:42.181355	COMPLETED	\N	12.45	1098
+1096	C0012	1	2	8	\N	2026-07-07 09:16:29.734113	0.965	\N	\N	3	2026-07-07 09:11:39.233626	COMPLETED	\N	14.48	1096
+1094	CHARGER_01	1	2	6	\N	2026-07-07 09:16:27.158432	1.067	\N	\N	1	2026-07-07 09:11:36.682695	COMPLETED	\N	16.01	1094
+1095	CHARGER_006	1	1	13	\N	2026-07-07 09:16:38.656114	1.335	\N	\N	1	2026-07-07 09:11:38.152557	COMPLETED	\N	20.03	1095
+1093	CHARGER_007	1	1	11	\N	2026-07-07 09:16:35.824623	1.137	\N	\N	3	2026-07-07 09:11:35.169615	COMPLETED	\N	17.06	1093
+1091	CP_001	1	1	9	\N	2026-07-07 09:16:32.641142	1.166	\N	\N	3	2026-07-07 09:11:32.13441	COMPLETED	\N	17.49	1091
+1104	CHARGER_004	1	2	18	\N	2026-07-07 09:16:44.644999	1.199	\N	\N	1	2026-07-07 09:11:54.18597	COMPLETED	\N	17.99	1104
+1102	CHARGER_006	1	2	14	\N	2026-07-07 09:16:38.679183	1.215	\N	\N	1	2026-07-07 09:11:48.211567	COMPLETED	\N	18.23	1102
+1100	CHARGER_007	1	2	12	\N	2026-07-07 09:16:35.849923	1.021	\N	\N	3	2026-07-07 09:11:45.214366	COMPLETED	\N	15.32	1100
+1103	CHARGER_005	1	2	16	\N	2026-07-07 09:16:41.646342	1.109	\N	\N	3	2026-07-07 09:11:51.19609	COMPLETED	\N	16.64	1103
+1105	CHARGER_003	1	2	20	\N	2026-07-07 09:16:47.687274	1.244	\N	\N	3	2026-07-07 09:11:57.201543	COMPLETED	\N	18.66	1105
+1097	CHARGER_005	1	1	15	\N	2026-07-07 09:16:41.621081	0.875	\N	\N	3	2026-07-07 09:11:41.147803	COMPLETED	\N	13.13	1097
+1099	CHARGER_004	1	1	17	\N	2026-07-07 09:16:44.616731	0.712	\N	\N	1	2026-07-07 09:11:44.132582	COMPLETED	\N	10.68	1099
+1101	CHARGER_003	1	1	19	\N	2026-07-07 09:16:47.660631	1.169	\N	\N	3	2026-07-07 09:11:47.152865	COMPLETED	\N	17.54	1101
+1110	adasd	1	2	2	\N	2026-07-07 09:22:56.893875	1.005	\N	\N	1	2026-07-07 09:18:06.442422	COMPLETED	\N	15.08	1110
+1107	CP_TEST_LOCATION	1	1	3	\N	2026-07-07 09:22:59.500022	1.185	\N	\N	1	2026-07-07 09:17:59.001062	COMPLETED	\N	17.78	1107
+1112	CP_TEST_LOCATION	1	2	4	\N	2026-07-07 09:22:59.526642	1.17	\N	\N	1	2026-07-07 09:18:09.063528	COMPLETED	\N	17.55	1112
+1108	CHARGER_01	1	1	5	\N	2026-07-07 09:23:02.442257	0.882	\N	\N	1	2026-07-07 09:18:01.970429	COMPLETED	\N	13.23	1108
+1109	C0012	1	1	7	\N	2026-07-07 09:23:05.495597	1.241	\N	\N	3	2026-07-07 09:18:04.965816	COMPLETED	\N	18.62	1109
+1113	CHARGER_007	1	1	11	\N	2026-07-07 09:23:11.513148	1.11	\N	\N	3	2026-07-07 09:18:10.971082	COMPLETED	\N	16.65	1113
+1115	CHARGER_006	1	1	13	\N	2026-07-07 09:23:14.444591	1.232	\N	\N	1	2026-07-07 09:18:13.962428	COMPLETED	\N	18.48	1115
+1106	adasd	1	1	1	\N	2026-07-07 09:22:56.861794	0.882	\N	\N	1	2026-07-07 09:17:56.378231	COMPLETED	\N	13.23	1106
+1114	CHARGER_01	1	2	6	\N	2026-07-07 09:23:02.470873	1.009	\N	\N	1	2026-07-07 09:18:12.029602	COMPLETED	\N	15.14	1114
+1130	adasd	1	2	2	\N	2026-07-07 10:56:29.416995	1.049	\N	\N	1	2026-07-07 10:51:38.634947	COMPLETED	\N	15.74	1130
+1116	C0012	1	2	8	\N	2026-07-07 09:23:05.52825	1.028	\N	\N	3	2026-07-07 09:18:15.014452	COMPLETED	\N	15.42	1116
+1111	CP_001	1	1	9	\N	2026-07-07 09:23:08.500085	1.121	\N	\N	3	2026-07-07 09:18:07.950997	COMPLETED	\N	16.82	1111
+1135	CP_001	1	1	13	\N	2026-07-07 10:56:45.22476	0.924	\N	\N	3	2026-07-07 10:51:44.653992	COMPLETED	\N	13.86	1135
+1118	CP_001	1	2	10	\N	2026-07-07 09:23:08.543032	0.959	\N	\N	3	2026-07-07 09:18:18.010787	COMPLETED	\N	14.39	1118
+1127	CHARGER_003	1	1	3	\N	2026-07-07 10:56:30.423853	1.338	\N	\N	3	2026-07-07 10:51:29.685854	COMPLETED	\N	20.07	1127
+1120	CHARGER_007	1	2	12	\N	2026-07-07 09:23:11.550188	1.087	\N	\N	3	2026-07-07 09:18:21.044014	COMPLETED	\N	16.31	1120
+1122	CHARGER_006	1	2	14	\N	2026-07-07 09:23:14.488631	0.873	\N	\N	1	2026-07-07 09:18:24.026028	COMPLETED	\N	13.10	1122
+1132	CHARGER_003	1	2	4	\N	2026-07-07 10:56:30.466134	0.998	\N	\N	3	2026-07-07 10:51:39.755983	COMPLETED	\N	14.97	1132
+1117	CHARGER_005	1	1	15	\N	2026-07-07 09:23:17.607125	1.03	\N	\N	3	2026-07-07 09:18:16.970594	COMPLETED	\N	15.45	1117
+1142	CP_001	1	2	14	\N	2026-07-07 10:56:45.252763	0.955	\N	\N	3	2026-07-07 10:51:54.70814	COMPLETED	\N	14.33	1142
+1123	CHARGER_005	1	2	16	\N	2026-07-07 09:23:17.64698	1.264	\N	\N	3	2026-07-07 09:18:27.028209	COMPLETED	\N	18.96	1123
+1128	CHARGER_004	1	1	5	\N	2026-07-07 10:56:33.424986	1.066	\N	\N	1	2026-07-07 10:51:32.680146	COMPLETED	\N	15.99	1128
+1119	CHARGER_004	1	1	17	\N	2026-07-07 09:23:20.478544	1.203	\N	\N	1	2026-07-07 09:18:19.970987	COMPLETED	\N	18.05	1119
+1124	CHARGER_004	1	2	18	\N	2026-07-07 09:23:20.526228	0.9	\N	\N	1	2026-07-07 09:18:30.023478	COMPLETED	\N	13.50	1124
+1134	CHARGER_004	1	2	6	\N	2026-07-07 10:56:33.467368	0.895	\N	\N	1	2026-07-07 10:51:42.785611	COMPLETED	\N	13.43	1134
+1121	CHARGER_003	1	1	19	\N	2026-07-07 09:23:23.436066	1.042	\N	\N	3	2026-07-07 09:18:22.94386	COMPLETED	\N	15.63	1121
+1137	C0012	1	1	15	\N	2026-07-07 10:56:48.357593	1.379	\N	\N	3	2026-07-07 10:51:47.740012	COMPLETED	\N	20.69	1137
+1125	CHARGER_003	1	2	20	\N	2026-07-07 09:23:23.473406	0.939	\N	\N	3	2026-07-07 09:18:32.990829	COMPLETED	\N	14.09	1125
+1129	CHARGER_005	1	1	7	\N	2026-07-07 10:56:36.341085	1.071	\N	\N	3	2026-07-07 10:51:35.672936	COMPLETED	\N	16.07	1129
+1126	adasd	1	1	1	\N	2026-07-07 10:56:29.376449	1.197	\N	\N	1	2026-07-07 10:51:28.440671	COMPLETED	\N	17.96	1126
+1143	C0012	1	2	16	\N	2026-07-07 10:56:48.391219	0.965	\N	\N	3	2026-07-07 10:51:57.820491	COMPLETED	\N	14.48	1143
+1136	CHARGER_005	1	2	8	\N	2026-07-07 10:56:36.377191	0.831	\N	\N	3	2026-07-07 10:51:45.727715	COMPLETED	\N	12.47	1136
+1131	CHARGER_006	1	1	9	\N	2026-07-07 10:56:39.356652	1.041	\N	\N	1	2026-07-07 10:51:38.676159	COMPLETED	\N	15.62	1131
+1139	CHARGER_01	1	1	17	\N	2026-07-07 10:56:51.464099	1.033	\N	\N	1	2026-07-07 10:51:50.735633	COMPLETED	\N	15.50	1139
+1138	CHARGER_006	1	2	10	\N	2026-07-07 10:56:39.390127	1.124	\N	\N	1	2026-07-07 10:51:48.787827	COMPLETED	\N	16.86	1138
+1133	CHARGER_007	1	1	11	\N	2026-07-07 10:56:42.25315	1.055	\N	\N	3	2026-07-07 10:51:41.670966	COMPLETED	\N	15.83	1133
+1144	CHARGER_01	1	2	18	\N	2026-07-07 10:56:51.51603	1.217	\N	\N	1	2026-07-07 10:52:00.849443	COMPLETED	\N	18.26	1144
+1140	CHARGER_007	1	2	12	\N	2026-07-07 10:56:42.282435	0.942	\N	\N	3	2026-07-07 10:51:51.722272	COMPLETED	\N	14.13	1140
+1141	CP_TEST_LOCATION	1	1	19	\N	2026-07-07 10:56:54.410615	1.066	\N	\N	1	2026-07-07 10:51:53.721044	COMPLETED	\N	15.99	1141
+1145	CP_TEST_LOCATION	1	2	20	\N	2026-07-07 10:56:54.448978	0.967	\N	\N	1	2026-07-07 10:52:03.808099	COMPLETED	\N	14.51	1145
+\.
+
+
+--
+-- Data for Name: company; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.company (id, address, country, created_at, created_by, deleted, description, email, logo_url, name, phone, slug, status, timezone, updated_at, uuid, website) FROM stdin;
+2	Bangalore, India	India	2026-05-15 10:02:11.600108+00	\N	f	Electric vehicle company	contact@tesla.com	https://tesla.com/logo.png	Tesla India	+91-9876543210	tesla-india	ACTIVE	Asia/Kolkata	2026-05-15 10:02:11.600108+00	d0b14722-236a-4b89-9a25-9912d9e7d84b	https://tesla.com
+1	Pune, India	India	2026-05-14 06:33:52.699236+00	\N	f	Updated description	cantact@test.com	https://support.com/new-logo.png	System Company	+91-9999999999	system	ACTIVE	Asia/Kolkata	2026-05-15 11:34:27.72528+00	f75e982e-27ee-495f-b58f-f244a73e9ce4	https://support.com
+\.
+
+
+--
+-- Data for Name: connector_status; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.connector_status (id, charger_id, company_id, connector_id, connector_type, error_code, last_status_update, site_id, status, vendor_error_code) FROM stdin;
+12	CP_001	1	2	\N	NoError	2026-07-07 10:56:45.309411	3	Available	\N
+13	C0012	1	1	\N	NoError	2026-07-07 10:56:48.401753	3	Available	\N
+14	C0012	1	2	\N	NoError	2026-07-07 10:56:48.46459	3	Available	\N
+15	CHARGER_01	1	1	\N	NoError	2026-07-07 10:56:51.532351	1	Available	\N
+16	CHARGER_01	1	2	\N	NoError	2026-07-07 10:56:51.594213	1	Available	\N
+17	CP_TEST_LOCATION	1	1	\N	NoError	2026-07-07 10:56:54.46364	1	Available	\N
+18	CP_TEST_LOCATION	1	2	\N	NoError	2026-07-07 10:56:54.531651	1	Available	\N
+19	adasd	1	1	\N	NoError	2026-07-07 10:56:29.42711	1	Available	\N
+20	adasd	1	2	\N	NoError	2026-07-07 10:56:29.49344	1	Available	\N
+1	CHARGER_003	1	1	\N	NoError	2026-07-07 10:56:30.481048	3	Available	\N
+4	CHARGER_003	1	2	\N	NoError	2026-07-07 10:56:30.544341	3	Available	\N
+2	CHARGER_004	1	1	\N	NoError	2026-07-07 10:56:33.478693	1	Available	\N
+3	CHARGER_004	1	2	\N	NoError	2026-07-07 10:56:33.544356	1	Available	\N
+5	CHARGER_005	1	1	\N	NoError	2026-07-07 10:56:36.396421	3	Available	\N
+6	CHARGER_005	1	2	\N	NoError	2026-07-07 10:56:36.474372	3	Available	\N
+7	CHARGER_006	1	1	\N	NoError	2026-07-07 10:56:39.403191	1	Available	\N
+8	CHARGER_006	1	2	\N	NoError	2026-07-07 10:56:39.474445	1	Available	\N
+9	CHARGER_007	1	1	\N	NoError	2026-07-07 10:56:42.293802	3	Available	\N
+10	CHARGER_007	1	2	\N	NoError	2026-07-07 10:56:42.371211	3	Available	\N
+11	CP_001	1	1	\N	NoError	2026-07-07 10:56:45.261876	3	Available	\N
+\.
+
+
+--
+-- Data for Name: customers; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.customers (id, company_id, email, first_name, last_name, phone_number, status) FROM stdin;
+1	1	john.doe@test.com	John	Doe	\N	ACTIVE
+2	1	ajay.shekhawat@test.com	Ajay	Shekhawat	\N	ACTIVE
+3	1	diksha.kimmatkar@test.com	Diksha	Kimmatkar	0987654321	ACTIVE
+4	1	abhishek.khobe@test.com	Abhishek	Khobe	0987654321	ACTIVE
+5	1	rohit.sharma@test.com	Rohit	Sharma	9876543210	ACTIVE
+6	1	priya.verma@test.com	Priya	Verma	9123456789	ACTIVE
+7	1	arjun.reddy@test.com	Arjun	Reddy	9988776655	ACTIVE
+8	1	sneha.patil@test.com	Sneha	Patil	9876123450	ACTIVE
+9	1	vikram.singh@test.com	Vikram	Singh	9765432109	ACTIVE
+10	1	meera.nair@test.com	Meera	Nair	9654321098	ACTIVE
+11	1	ananya.iyer@test.com	Ananya	Iyer	9812345670	ACTIVE
+12	1	suresh.gupta@test.com	Suresh	Gupta	9823456781	ACTIVE
+13	1	kavita.menon@test.com	Kavita	Menon	9834567892	ACTIVE
+14	1	ramesh.yadav@test.com	Ramesh	Yadav	9845678903	ACTIVE
+15	1	neha.kapoor@test.com	Neha	Kapoor	9856789014	ACTIVE
+16	1	amit.joshi@test.com	Amit	Joshi	9867890125	ACTIVE
+17	1	pooja.rana@test.com	Pooja	Rana	9878901236	ACTIVE
+18	1	deepak.mishra@test.com	Deepak	Mishra	9889012347	ACTIVE
+19	1	shalini.das@test.com	Shalini	Das	9890123458	ACTIVE
+20	1	rajesh.patel@test.com	Rajesh	Patel	9901234569	ACTIVE
+21	2	padurang@email.com	Diksha Updtaed	Kimmatkar Updated	0987654321	ACTIVE
+22	2	suresh.patil@gmail.com	Suresh	Patil	X/XWwvUshdMPLP8aukjnY+raq7Zxs9GbrcnTZru8a5ZsrOd9m8Q=	ACTIVE
+\.
+
+
+--
+-- Data for Name: energy_kpi_daily; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.energy_kpi_daily (id, charger_id, company_id, energy_consumed_kwh, kpi_date, site_id) FROM stdin;
+36	CHARGER_007	1	4.014	2026-07-06	3
+37	CHARGER_006	1	4.612	2026-07-06	1
+38	CHARGER_005	1	4.072	2026-07-06	3
+39	CHARGER_004	1	4.1209999999999996	2026-07-06	1
+30	CHARGER_005	1	16.369999999999997	2026-07-03	3
+40	CHARGER_003	1	4.149	2026-07-06	3
+29	CHARGER_004	1	16.421	2026-07-03	1
+28	CHARGER_003	1	16.749	2026-07-03	3
+27	adasd	1	16.353	2026-07-03	1
+26	CP_TEST_LOCATION	1	17.988999999999997	2026-07-03	1
+25	CHARGER_01	1	18.632	2026-07-03	1
+15	CHARGER_007	1	24.35300000000001	2026-07-01	3
+24	C0012	1	18.145	2026-07-03	3
+14	CHARGER_006	1	25.678	2026-07-01	1
+13	CHARGER_005	1	24.733999999999995	2026-07-01	3
+23	CP_001	1	18.327	2026-07-03	3
+11	CHARGER_004	1	24.692999999999994	2026-07-01	1
+12	CHARGER_003	1	24.885999999999996	2026-07-01	3
+22	CHARGER_007	1	18.597	2026-07-03	3
+20	adasd	1	23.896000000000008	2026-07-01	1
+19	CP_TEST_LOCATION	1	24.255	2026-07-01	1
+10	CHARGER_007	1	27.519999999999996	2026-06-30	3
+21	CHARGER_006	1	18.372	2026-07-03	1
+18	CHARGER_01	1	25.271	2026-07-01	1
+1	CP_001	1	28.930000000000003	2026-06-30	3
+2	C0012	1	27.962000000000003	2026-06-30	3
+3	CHARGER_01	1	27.838000000000005	2026-06-30	1
+17	C0012	1	23.63200000000001	2026-07-01	3
+4	CP_TEST_LOCATION	1	27.653000000000002	2026-06-30	1
+5	adasd	1	28.38	2026-06-30	1
+6	CHARGER_003	1	27.151999999999997	2026-06-30	3
+16	CP_001	1	25.613999999999997	2026-07-01	3
+7	CHARGER_004	1	27.678000000000004	2026-06-30	1
+8	CHARGER_005	1	27.71	2026-06-30	3
+9	CHARGER_006	1	28.08899999999999	2026-06-30	1
+41	adasd	1	17.839	2026-07-07	1
+42	CHARGER_003	1	19.062	2026-07-07	3
+43	CHARGER_004	1	18.455	2026-07-07	1
+44	CHARGER_005	1	18.83	2026-07-07	3
+32	adasd	1	4.473	2026-07-06	1
+45	CHARGER_006	1	19.489	2026-07-07	1
+31	CP_TEST_LOCATION	1	4.268	2026-07-06	1
+33	CHARGER_01	1	3.6659999999999995	2026-07-06	1
+46	CHARGER_007	1	19.454	2026-07-07	3
+34	C0012	1	3.804	2026-07-06	3
+35	CP_001	1	4.081	2026-07-06	3
+47	CP_001	1	18.829	2026-07-07	3
+48	C0012	1	18.747	2026-07-07	3
+49	CHARGER_01	1	19.41	2026-07-07	1
+50	CP_TEST_LOCATION	1	17.94	2026-07-07	1
+\.
+
+
+--
+-- Data for Name: energy_kpi_hourly; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.energy_kpi_hourly (id, bucket_timestamp, charger_id, company_id, energy_consumed_kwh, kpi_date, site_id) FROM stdin;
+\.
+
+
+--
+-- Data for Name: flyway_schema_history; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.flyway_schema_history (installed_rank, version, description, type, script, checksum, installed_by, installed_on, execution_time, success) FROM stdin;
+\.
+
+
+--
+-- Data for Name: health_degradation; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.health_degradation (id, company_id, created_at, current_health_score, health_drop_percentage, previous_health_score, reason, site_id) FROM stdin;
+\.
+
+
+--
+-- Data for Name: site; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.site (id, address_line, city, country, latitude, longitude, postal_code, state, company_id, site_code, site_name, timezone, is_deleted, operator_type, site_type, status, created_at, updated_at) FROM stdin;
+1	Baner Road	Pune	India	18.559	73.786	411045	Maharashtra	1	PUNE_001	Pune EV Hub Updated	Asia/Kolkata	f	OWNER	PUBLIC	ACTIVE	2026-05-22 06:44:16.074524+00	2026-05-22 11:39:26.569884+00
+2	Andheri East	Mumbai	India	19.119	72.846	400069	Maharashtra	2	MUM_002	Mumbai EV Plaza	Asia/Kolkata	f	OWNER	PUBLIC	ACTIVE	2026-05-25 05:32:09.190704+00	2026-05-25 05:32:09.190704+00
+3	Connaught Place	New Delhi	India	28.631	77.216	110001	Delhi	1	DEL_003	Delhi EV Center	Asia/Kolkata	f	OWNER	PUBLIC	ACTIVE	2026-05-25 08:07:38.285599+00	2026-05-25 08:07:38.285599+00
+\.
+
+
+--
+-- Data for Name: site_health_snapshot; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.site_health_snapshot (id, available_chargers, company_id, faulted_chargers, health_score, occupancy_percentage, occupied_chargers, offline_chargers, site_id, snapshot_time, uptime_percentage) FROM stdin;
+1	0	1	0	10	0	0	6	1	2026-07-01 07:09:32.324392+00	0
+2	0	1	0	10	0	0	6	1	2026-07-01 07:09:32.324392+00	0
+3	0	2	0	10	0	0	3	2	2026-07-01 07:09:32.51721+00	0
+4	0	2	0	10	0	0	3	2	2026-07-01 07:09:32.521199+00	0
+5	0	1	0	10	0	0	5	3	2026-07-01 07:09:32.546722+00	0
+6	0	1	0	10	0	0	5	3	2026-07-01 07:09:32.560639+00	0
+7	5	1	0	85	0	0	1	1	2026-07-01 07:10:31.546061+00	83.33333333333334
+8	0	2	0	10	0	0	3	2	2026-07-01 07:10:31.558428+00	0
+9	5	1	0	100	0	0	0	3	2026-07-01 07:10:31.566536+00	100
+10	5	1	0	85	0	0	1	1	2026-07-01 07:11:31.539385+00	83.33333333333334
+11	0	2	0	10	0	0	3	2	2026-07-01 07:11:31.548711+00	0
+12	5	1	0	100	0	0	0	3	2026-07-01 07:11:31.555289+00	100
+13	5	1	0	85	0	0	1	1	2026-07-01 07:12:31.534156+00	83.33333333333334
+14	0	2	0	10	0	0	3	2	2026-07-01 07:12:31.54271+00	0
+15	5	1	0	100	0	0	0	3	2026-07-01 07:12:31.549325+00	100
+16	5	1	0	85	0	0	1	1	2026-07-01 07:13:31.530246+00	83.33333333333334
+17	0	2	0	10	0	0	3	2	2026-07-01 07:13:31.53985+00	0
+18	5	1	0	100	0	0	0	3	2026-07-01 07:13:31.546551+00	100
+19	5	1	0	85	0	0	1	1	2026-07-01 07:14:31.520628+00	83.33333333333334
+20	0	2	0	10	0	0	3	2	2026-07-01 07:14:31.528071+00	0
+21	5	1	0	100	0	0	0	3	2026-07-01 07:14:31.533993+00	100
+22	5	1	0	85	0	0	1	1	2026-07-01 07:15:31.520754+00	83.33333333333334
+23	0	2	0	10	0	0	3	2	2026-07-01 07:15:31.529806+00	0
+24	5	1	0	100	0	0	0	3	2026-07-01 07:15:31.535207+00	100
+25	5	1	0	85	0	0	1	1	2026-07-01 07:16:31.514443+00	83.33333333333334
+26	0	2	0	10	0	0	3	2	2026-07-01 07:16:31.522033+00	0
+27	5	1	0	100	0	0	0	3	2026-07-01 07:16:31.52767+00	100
+28	5	1	0	85	0	0	1	1	2026-07-01 07:17:31.510356+00	83.33333333333334
+29	0	2	0	10	0	0	3	2	2026-07-01 07:17:31.518148+00	0
+30	5	1	0	100	0	0	0	3	2026-07-01 07:17:31.524869+00	100
+31	5	1	0	85	0	0	1	1	2026-07-01 07:18:31.505692+00	83.33333333333334
+32	0	2	0	10	0	0	3	2	2026-07-01 07:18:31.514948+00	0
+33	5	1	0	100	0	0	0	3	2026-07-01 07:18:31.521874+00	100
+34	5	1	0	85	0	0	1	1	2026-07-01 07:19:31.505959+00	83.33333333333334
+35	0	2	0	10	0	0	3	2	2026-07-01 07:19:31.514742+00	0
+36	5	1	0	100	0	0	0	3	2026-07-01 07:19:31.520563+00	100
+37	5	1	0	85	0	0	1	1	2026-07-01 07:20:31.498+00	83.33333333333334
+38	0	2	0	10	0	0	3	2	2026-07-01 07:20:31.505913+00	0
+39	5	1	0	100	0	0	0	3	2026-07-01 07:20:31.511818+00	100
+40	5	1	0	85	0	0	1	1	2026-07-01 07:21:31.494929+00	83.33333333333334
+41	0	2	0	10	0	0	3	2	2026-07-01 07:21:31.503796+00	0
+42	5	1	0	100	0	0	0	3	2026-07-01 07:21:31.51072+00	100
+43	5	1	0	85	0	0	1	1	2026-07-01 07:22:31.493011+00	83.33333333333334
+44	0	2	0	10	0	0	3	2	2026-07-01 07:22:31.501922+00	0
+45	5	1	0	100	0	0	0	3	2026-07-01 07:22:31.506849+00	100
+46	5	1	0	85	0	0	1	1	2026-07-01 07:23:31.487555+00	83.33333333333334
+47	0	2	0	10	0	0	3	2	2026-07-01 07:23:31.495235+00	0
+48	5	1	0	100	0	0	0	3	2026-07-01 07:23:31.500572+00	100
+49	5	1	0	85	0	0	1	1	2026-07-01 07:24:31.482576+00	83.33333333333334
+50	0	2	0	10	0	0	3	2	2026-07-01 07:24:31.490231+00	0
+51	5	1	0	100	0	0	0	3	2026-07-01 07:24:31.495373+00	100
+52	5	1	0	85	0	0	1	1	2026-07-01 07:25:31.482247+00	83.33333333333334
+53	0	2	0	10	0	0	3	2	2026-07-01 07:25:31.495051+00	0
+54	5	1	0	100	0	0	0	3	2026-07-01 07:25:31.501127+00	100
+55	5	1	0	85	0	0	1	1	2026-07-01 07:26:31.473058+00	83.33333333333334
+56	0	2	0	10	0	0	3	2	2026-07-01 07:26:31.481804+00	0
+57	5	1	0	100	0	0	0	3	2026-07-01 07:26:31.487102+00	100
+58	5	1	0	85	0	0	1	1	2026-07-01 07:27:31.474265+00	83.33333333333334
+59	0	2	0	10	0	0	3	2	2026-07-01 07:27:31.486514+00	0
+60	5	1	0	100	0	0	0	3	2026-07-01 07:27:31.494494+00	100
+61	5	1	0	85	0	0	1	1	2026-07-01 07:28:31.473534+00	83.33333333333334
+62	0	2	0	10	0	0	3	2	2026-07-01 07:28:31.483455+00	0
+63	5	1	0	100	0	0	0	3	2026-07-01 07:28:31.489567+00	100
+64	5	1	0	85	0	0	1	1	2026-07-01 07:29:31.463326+00	83.33333333333334
+65	0	2	0	10	0	0	3	2	2026-07-01 07:29:31.471639+00	0
+66	5	1	0	100	0	0	0	3	2026-07-01 07:29:31.477149+00	100
+67	5	1	0	85	0	0	1	1	2026-07-01 07:30:31.45822+00	83.33333333333334
+68	0	2	0	10	0	0	3	2	2026-07-01 07:30:31.46606+00	0
+69	5	1	0	100	0	0	0	3	2026-07-01 07:30:31.472106+00	100
+70	5	1	0	85	0	0	1	1	2026-07-01 07:31:31.454462+00	83.33333333333334
+71	0	2	0	10	0	0	3	2	2026-07-01 07:31:31.463996+00	0
+72	5	1	0	100	0	0	0	3	2026-07-01 07:31:31.470107+00	100
+73	5	1	0	85	0	0	1	1	2026-07-01 07:32:31.451392+00	83.33333333333334
+74	0	2	0	10	0	0	3	2	2026-07-01 07:32:31.459508+00	0
+75	5	1	0	100	0	0	0	3	2026-07-01 07:32:31.464902+00	100
+76	5	1	0	85	0	0	1	1	2026-07-01 07:33:31.448018+00	83.33333333333334
+77	0	2	0	10	0	0	3	2	2026-07-01 07:33:31.456214+00	0
+78	5	1	0	100	0	0	0	3	2026-07-01 07:33:31.461826+00	100
+79	5	1	0	85	0	0	1	1	2026-07-01 07:34:31.443427+00	83.33333333333334
+80	0	2	0	10	0	0	3	2	2026-07-01 07:34:31.448703+00	0
+81	5	1	0	100	0	0	0	3	2026-07-01 07:34:31.453828+00	100
+82	5	1	0	85	0	0	1	1	2026-07-01 07:35:31.439859+00	83.33333333333334
+83	0	2	0	10	0	0	3	2	2026-07-01 07:35:31.447733+00	0
+84	5	1	0	100	0	0	0	3	2026-07-01 07:35:31.453871+00	100
+85	5	1	0	85	0	0	1	1	2026-07-01 07:36:31.433085+00	83.33333333333334
+86	0	2	0	10	0	0	3	2	2026-07-01 07:36:31.44325+00	0
+87	5	1	0	100	0	0	0	3	2026-07-01 07:36:31.455568+00	100
+88	5	1	0	85	0	0	1	1	2026-07-01 07:37:31.432983+00	83.33333333333334
+89	0	2	0	10	0	0	3	2	2026-07-01 07:37:31.442226+00	0
+90	5	1	0	100	0	0	0	3	2026-07-01 07:37:31.447951+00	100
+91	5	1	0	85	0	0	1	1	2026-07-01 07:38:31.42806+00	83.33333333333334
+92	0	2	0	10	0	0	3	2	2026-07-01 07:38:31.435507+00	0
+93	5	1	0	100	0	0	0	3	2026-07-01 07:38:31.440121+00	100
+94	5	1	0	85	0	0	1	1	2026-07-01 07:39:31.4286+00	83.33333333333334
+95	0	2	0	10	0	0	3	2	2026-07-01 07:39:31.43622+00	0
+96	5	1	0	100	0	0	0	3	2026-07-01 07:39:31.440875+00	100
+97	5	1	0	85	0	0	1	1	2026-07-01 07:40:31.421124+00	83.33333333333334
+98	0	2	0	10	0	0	3	2	2026-07-01 07:40:31.429084+00	0
+99	5	1	0	100	0	0	0	3	2026-07-01 07:40:31.434941+00	100
+100	5	1	0	85	0	0	1	1	2026-07-01 07:41:31.419168+00	83.33333333333334
+101	0	2	0	10	0	0	3	2	2026-07-01 07:41:31.426484+00	0
+102	5	1	0	100	0	0	0	3	2026-07-01 07:41:31.430764+00	100
+103	5	1	0	85	0	0	1	1	2026-07-01 07:42:31.420373+00	83.33333333333334
+104	0	2	0	10	0	0	3	2	2026-07-01 07:42:31.428772+00	0
+105	5	1	0	100	0	0	0	3	2026-07-01 07:42:31.434134+00	100
+106	5	1	0	85	0	0	1	1	2026-07-01 07:43:31.407361+00	83.33333333333334
+107	0	2	0	10	0	0	3	2	2026-07-01 07:43:31.415867+00	0
+108	5	1	0	100	0	0	0	3	2026-07-01 07:43:31.422058+00	100
+109	5	1	0	85	0	0	1	1	2026-07-01 07:44:31.402529+00	83.33333333333334
+110	0	2	0	10	0	0	3	2	2026-07-01 07:44:31.409395+00	0
+111	5	1	0	100	0	0	0	3	2026-07-01 07:44:31.415887+00	100
+112	5	1	0	85	0	0	1	1	2026-07-01 07:45:31.398348+00	83.33333333333334
+113	0	2	0	10	0	0	3	2	2026-07-01 07:45:31.406897+00	0
+114	5	1	0	100	0	0	0	3	2026-07-01 07:45:31.412934+00	100
+115	5	1	0	85	0	0	1	1	2026-07-01 07:46:31.398954+00	83.33333333333334
+116	0	2	0	10	0	0	3	2	2026-07-01 07:46:31.409061+00	0
+117	5	1	0	100	0	0	0	3	2026-07-01 07:46:31.41607+00	100
+118	5	1	0	85	0	0	1	1	2026-07-01 07:47:31.391683+00	83.33333333333334
+119	0	2	0	10	0	0	3	2	2026-07-01 07:47:31.399865+00	0
+120	5	1	0	100	0	0	0	3	2026-07-01 07:47:31.405147+00	100
+121	5	1	0	85	0	0	1	1	2026-07-01 07:48:31.388077+00	83.33333333333334
+122	0	2	0	10	0	0	3	2	2026-07-01 07:48:31.393818+00	0
+123	5	1	0	100	0	0	0	3	2026-07-01 07:48:31.399752+00	100
+124	5	1	0	85	0	0	1	1	2026-07-01 07:49:31.383388+00	83.33333333333334
+125	0	2	0	10	0	0	3	2	2026-07-01 07:49:31.389821+00	0
+126	5	1	0	100	0	0	0	3	2026-07-01 07:49:31.394805+00	100
+127	5	1	0	85	0	0	1	1	2026-07-01 07:50:31.381918+00	83.33333333333334
+128	0	2	0	10	0	0	3	2	2026-07-01 07:50:31.387625+00	0
+129	5	1	0	100	0	0	0	3	2026-07-01 07:50:31.392695+00	100
+130	5	1	0	85	0	0	1	1	2026-07-01 07:51:31.371668+00	83.33333333333334
+131	0	2	0	10	0	0	3	2	2026-07-01 07:51:31.376664+00	0
+132	5	1	0	100	0	0	0	3	2026-07-01 07:51:31.382564+00	100
+133	5	1	0	85	0	0	1	1	2026-07-01 07:52:31.370416+00	83.33333333333334
+134	0	2	0	10	0	0	3	2	2026-07-01 07:52:31.375713+00	0
+135	5	1	0	100	0	0	0	3	2026-07-01 07:52:31.38079+00	100
+136	5	1	0	85	0	0	1	1	2026-07-01 07:53:31.365056+00	83.33333333333334
+137	0	2	0	10	0	0	3	2	2026-07-01 07:53:31.37287+00	0
+138	5	1	0	100	0	0	0	3	2026-07-01 07:53:31.377532+00	100
+139	0	1	0	80.83333333333333	0	0	1	1	2026-07-01 07:54:31.360548+00	83.33333333333334
+140	0	2	0	10	0	0	3	2	2026-07-01 07:54:31.36822+00	0
+141	0	1	0	95	0	0	0	3	2026-07-01 07:54:31.372719+00	100
+142	0	1	0	80.83333333333333	0	0	1	1	2026-07-01 07:55:31.357569+00	83.33333333333334
+143	0	2	0	10	0	0	3	2	2026-07-01 07:55:31.364099+00	0
+144	0	1	0	95	0	0	0	3	2026-07-01 07:55:31.368769+00	100
+145	0	1	0	80.83333333333333	0	0	1	1	2026-07-01 07:56:31.348767+00	83.33333333333334
+146	0	2	0	10	0	0	3	2	2026-07-01 07:56:31.355902+00	0
+147	0	1	0	95	0	0	0	3	2026-07-01 07:56:31.359552+00	100
+148	0	1	0	80.83333333333333	0	0	1	1	2026-07-01 07:57:31.347342+00	83.33333333333334
+149	0	2	0	10	0	0	3	2	2026-07-01 07:57:31.353934+00	0
+150	0	1	0	95	0	0	0	3	2026-07-01 07:57:31.358874+00	100
+151	0	1	0	80.83333333333333	0	0	1	1	2026-07-01 07:58:31.344781+00	83.33333333333334
+152	0	2	0	10	0	0	3	2	2026-07-01 07:58:31.351293+00	0
+153	0	1	0	95	0	0	0	3	2026-07-01 07:58:31.355086+00	100
+154	0	1	0	10	0	0	6	1	2026-07-01 07:59:31.341685+00	0
+155	0	2	0	10	0	0	3	2	2026-07-01 07:59:31.348709+00	0
+156	0	1	0	10	0	0	5	3	2026-07-01 07:59:31.35253+00	0
+157	0	1	0	10	0	0	6	1	2026-07-01 08:00:31.340959+00	0
+158	0	2	0	10	0	0	3	2	2026-07-01 08:00:31.347733+00	0
+159	0	1	0	10	0	0	5	3	2026-07-01 08:00:31.352233+00	0
+160	0	1	0	10	0	0	6	1	2026-07-01 08:01:31.332636+00	0
+161	0	2	0	10	0	0	3	2	2026-07-01 08:01:31.341918+00	0
+162	0	1	0	10	0	0	5	3	2026-07-01 08:01:31.349113+00	0
+163	0	1	0	10	0	0	6	1	2026-07-01 08:02:31.32806+00	0
+164	0	2	0	10	0	0	3	2	2026-07-01 08:02:31.333589+00	0
+165	1	1	0	28	0	0	4	3	2026-07-01 08:02:31.33977+00	20
+166	0	1	0	80.83333333333333	0	0	1	1	2026-07-01 08:03:31.325464+00	83.33333333333334
+167	0	2	0	10	0	0	3	2	2026-07-01 08:03:31.332932+00	0
+168	0	1	0	95	0	0	0	3	2026-07-01 08:03:31.338417+00	100
+169	0	1	0	80.83333333333333	0	0	1	1	2026-07-01 08:04:31.323102+00	83.33333333333334
+170	0	2	0	10	0	0	3	2	2026-07-01 08:04:31.330156+00	0
+171	0	1	0	95	0	0	0	3	2026-07-01 08:04:31.337356+00	100
+172	0	1	0	80.83333333333333	0	0	1	1	2026-07-01 08:05:31.321511+00	83.33333333333334
+173	0	2	0	10	0	0	3	2	2026-07-01 08:05:31.329726+00	0
+174	0	1	0	95	0	0	0	3	2026-07-01 08:05:31.336801+00	100
+175	0	1	0	80.83333333333333	0	0	1	1	2026-07-01 08:06:31.314365+00	83.33333333333334
+176	0	2	0	10	0	0	3	2	2026-07-01 08:06:31.321917+00	0
+177	0	1	0	95	0	0	0	3	2026-07-01 08:06:31.326173+00	100
+178	0	1	0	80.83333333333333	0	0	1	1	2026-07-01 08:07:31.305693+00	83.33333333333334
+179	0	2	0	10	0	0	3	2	2026-07-01 08:07:31.312885+00	0
+180	0	1	0	95	0	0	0	3	2026-07-01 08:07:31.31767+00	100
+181	0	1	0	10	0	0	6	1	2026-07-01 08:08:31.30165+00	0
+182	0	2	0	10	0	0	3	2	2026-07-01 08:08:31.308853+00	0
+183	0	1	0	10	0	0	5	3	2026-07-01 08:08:31.313524+00	0
+184	0	1	0	10	0	0	6	1	2026-07-01 08:09:31.293603+00	0
+185	0	2	0	10	0	0	3	2	2026-07-01 08:09:31.299881+00	0
+186	0	1	0	10	0	0	5	3	2026-07-01 08:09:31.306009+00	0
+187	0	1	0	10	0	0	6	1	2026-07-01 08:10:31.293131+00	0
+188	0	2	0	10	0	0	3	2	2026-07-01 08:10:31.300487+00	0
+189	0	1	0	10	0	0	5	3	2026-07-01 08:10:31.305124+00	0
+190	0	1	0	10	0	0	6	1	2026-07-01 08:11:31.284781+00	0
+191	0	2	0	10	0	0	3	2	2026-07-01 08:11:31.295366+00	0
+192	0	1	0	10	0	0	5	3	2026-07-01 08:11:31.300971+00	0
+193	0	1	0	10	0	0	6	1	2026-07-01 08:12:31.277768+00	0
+194	0	2	0	10	0	0	3	2	2026-07-01 08:12:31.285852+00	0
+195	0	1	0	10	0	0	5	3	2026-07-01 08:12:31.290574+00	0
+196	0	1	0	10	0	0	6	1	2026-07-01 08:13:31.272269+00	0
+197	0	2	0	10	0	0	3	2	2026-07-01 08:13:31.280629+00	0
+198	0	1	0	10	0	0	5	3	2026-07-01 08:13:31.285527+00	0
+199	0	1	0	10	0	0	6	1	2026-07-01 08:14:31.260333+00	0
+200	0	2	0	10	0	0	3	2	2026-07-01 08:14:31.266319+00	0
+201	0	1	0	10	0	0	5	3	2026-07-01 08:14:31.270625+00	0
+202	0	1	0	10	0	0	6	1	2026-07-01 08:15:31.260694+00	0
+203	0	2	0	10	0	0	3	2	2026-07-01 08:15:31.26745+00	0
+204	0	1	0	10	0	0	5	3	2026-07-01 08:15:31.272241+00	0
+205	0	1	0	10	0	0	6	1	2026-07-01 08:16:31.256154+00	0
+206	0	2	0	10	0	0	3	2	2026-07-01 08:16:31.264408+00	0
+207	0	1	0	10	0	0	5	3	2026-07-01 08:16:31.270325+00	0
+208	0	1	0	10	0	0	6	1	2026-07-01 08:17:31.263616+00	0
+209	0	2	0	10	0	0	3	2	2026-07-01 08:17:31.274116+00	0
+210	0	1	0	10	0	0	5	3	2026-07-01 08:17:31.282335+00	0
+211	0	1	0	10	0	0	6	1	2026-07-01 08:18:31.243483+00	0
+212	0	2	0	10	0	0	3	2	2026-07-01 08:18:31.251525+00	0
+213	0	1	0	10	0	0	5	3	2026-07-01 08:18:31.257546+00	0
+214	0	1	0	10	0	0	6	1	2026-07-01 08:19:31.233483+00	0
+215	0	2	0	10	0	0	3	2	2026-07-01 08:19:31.240314+00	0
+216	0	1	0	10	20	1	5	3	2026-07-01 08:19:31.244199+00	0
+217	0	1	0	10	0	0	6	1	2026-07-01 08:20:31.228651+00	0
+218	0	2	0	10	0	0	3	2	2026-07-01 08:20:31.236489+00	0
+219	0	1	0	10	20	1	5	3	2026-07-01 08:20:31.240589+00	0
+220	0	1	0	10	0	0	6	1	2026-07-01 08:21:31.22567+00	0
+221	0	2	0	10	0	0	3	2	2026-07-01 08:21:31.234051+00	0
+222	0	1	0	10	20	1	5	3	2026-07-01 08:21:31.239917+00	0
+223	0	1	0	10	0	0	6	1	2026-07-01 08:22:31.215035+00	0
+224	0	2	0	10	0	0	3	2	2026-07-01 08:22:31.220432+00	0
+225	0	1	0	10	20	1	5	3	2026-07-01 08:22:31.224447+00	0
+226	0	1	0	10	0	0	6	1	2026-07-01 08:23:31.214078+00	0
+227	0	2	0	10	0	0	3	2	2026-07-01 08:23:31.221655+00	0
+228	0	1	0	10	20	1	5	3	2026-07-01 08:23:31.226074+00	0
+229	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 08:24:31.206696+00	83.33333333333334
+230	0	2	0	10	0	0	3	2	2026-07-01 08:24:31.216257+00	0
+231	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 08:24:31.221039+00	100
+232	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 08:25:31.197268+00	83.33333333333334
+233	0	2	0	10	0	0	3	2	2026-07-01 08:25:31.201902+00	0
+234	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 08:25:31.206442+00	100
+235	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 08:26:31.194555+00	83.33333333333334
+236	0	2	0	10	0	0	3	2	2026-07-01 08:26:31.199847+00	0
+237	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 08:26:31.207784+00	100
+238	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 08:27:31.185606+00	83.33333333333334
+239	0	2	0	10	0	0	3	2	2026-07-01 08:27:31.190568+00	0
+240	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 08:27:31.196163+00	100
+241	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 08:28:31.181492+00	83.33333333333334
+242	0	2	0	10	0	0	3	2	2026-07-01 08:28:31.189051+00	0
+243	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 08:28:31.193034+00	100
+244	0	1	0	10	0	0	6	1	2026-07-01 08:29:31.181064+00	0
+245	0	2	0	10	0	0	3	2	2026-07-01 08:29:31.193153+00	0
+246	0	1	0	10	20	1	5	3	2026-07-01 08:29:31.201229+00	0
+247	0	1	0	10	0	0	6	1	2026-07-01 08:30:31.171826+00	0
+248	0	2	0	10	0	0	3	2	2026-07-01 08:30:31.177952+00	0
+249	0	1	0	10	20	1	5	3	2026-07-01 08:30:31.182435+00	0
+250	0	1	0	10	0	0	6	1	2026-07-01 08:31:31.168079+00	0
+251	0	2	0	10	0	0	3	2	2026-07-01 08:31:31.177495+00	0
+252	0	1	0	10	20	1	5	3	2026-07-01 08:31:31.183815+00	0
+253	0	1	0	10	0	0	6	1	2026-07-01 08:32:31.160759+00	0
+254	0	2	0	10	0	0	3	2	2026-07-01 08:32:31.168205+00	0
+255	0	1	0	10	20	1	5	3	2026-07-01 08:32:31.172612+00	0
+256	0	1	0	10	0	0	6	1	2026-07-01 08:33:31.154368+00	0
+257	0	2	0	10	0	0	3	2	2026-07-01 08:33:31.16099+00	0
+258	0	1	0	10	20	1	5	3	2026-07-01 08:33:31.165569+00	0
+259	0	1	0	10	0	0	6	1	2026-07-01 08:34:31.149619+00	0
+260	0	2	0	10	0	0	3	2	2026-07-01 08:34:31.15658+00	0
+261	0	1	0	10	20	1	5	3	2026-07-01 08:34:31.160172+00	0
+262	0	1	0	10	0	0	6	1	2026-07-01 08:35:31.144434+00	0
+263	0	2	0	10	0	0	3	2	2026-07-01 08:35:31.154703+00	0
+264	0	1	0	10	20	1	5	3	2026-07-01 08:35:31.158723+00	0
+265	0	1	0	10	0	0	6	1	2026-07-01 08:36:31.138542+00	0
+266	0	2	0	10	0	0	3	2	2026-07-01 08:36:31.143424+00	0
+267	0	1	0	10	20	1	5	3	2026-07-01 08:36:31.150123+00	0
+268	0	1	0	10	0	0	6	1	2026-07-01 08:37:31.13644+00	0
+269	0	2	0	10	0	0	3	2	2026-07-01 08:37:31.144899+00	0
+270	0	1	0	10	20	1	5	3	2026-07-01 08:37:31.149845+00	0
+271	0	1	0	10	0	0	6	1	2026-07-01 08:38:31.13204+00	0
+272	0	2	0	10	0	0	3	2	2026-07-01 08:38:31.138462+00	0
+273	0	1	0	10	20	1	5	3	2026-07-01 08:38:31.144258+00	0
+274	0	1	0	10	0	0	6	1	2026-07-01 08:39:31.124232+00	0
+275	0	2	0	10	0	0	3	2	2026-07-01 08:39:31.130412+00	0
+276	0	1	0	10	20	1	5	3	2026-07-01 08:39:31.133625+00	0
+277	0	1	0	10	0	0	6	1	2026-07-01 08:40:31.116306+00	0
+278	0	2	0	10	0	0	3	2	2026-07-01 08:40:31.122494+00	0
+279	0	1	0	10	20	1	5	3	2026-07-01 08:40:31.126415+00	0
+280	0	1	0	10	0	0	6	1	2026-07-01 08:41:31.110492+00	0
+281	0	2	0	10	0	0	3	2	2026-07-01 08:41:31.118391+00	0
+282	0	1	0	10	20	1	5	3	2026-07-01 08:41:31.124088+00	0
+283	0	1	0	10	0	0	6	1	2026-07-01 08:42:31.10279+00	0
+284	0	2	0	10	0	0	3	2	2026-07-01 08:42:31.111236+00	0
+285	0	1	0	10	20	1	5	3	2026-07-01 08:42:31.118739+00	0
+286	0	1	0	10	0	0	6	1	2026-07-01 08:43:31.097919+00	0
+287	0	2	0	10	0	0	3	2	2026-07-01 08:43:31.105449+00	0
+288	0	1	0	10	20	1	5	3	2026-07-01 08:43:31.11027+00	0
+289	0	1	0	52.5	66.66666666666666	4	3	1	2026-07-01 08:44:31.091641+00	50
+290	0	2	0	10	0	0	3	2	2026-07-01 08:44:31.102287+00	0
+291	0	1	0	44	80	4	3	3	2026-07-01 08:44:31.107965+00	40
+292	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 08:45:31.086805+00	83.33333333333334
+293	0	2	0	10	0	0	3	2	2026-07-01 08:45:31.094226+00	0
+294	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 08:45:31.098692+00	100
+295	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 08:46:31.077586+00	83.33333333333334
+296	0	2	0	10	0	0	3	2	2026-07-01 08:46:31.084157+00	0
+297	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 08:46:31.088789+00	100
+298	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 08:47:31.069183+00	83.33333333333334
+299	0	2	0	10	0	0	3	2	2026-07-01 08:47:31.075914+00	0
+300	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 08:47:31.080043+00	100
+301	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 08:48:31.06502+00	83.33333333333334
+302	0	2	0	10	0	0	3	2	2026-07-01 08:48:31.071984+00	0
+303	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 08:48:31.077241+00	100
+304	0	1	0	38.333333333333336	66.66666666666666	4	4	1	2026-07-01 08:49:31.060033+00	33.33333333333333
+305	0	2	0	10	0	0	3	2	2026-07-01 08:49:31.066661+00	0
+306	1	1	0	79	140	7	1	3	2026-07-01 08:49:31.070461+00	80
+307	0	1	0	10	0	0	6	1	2026-07-01 08:50:31.055328+00	0
+308	0	2	0	10	0	0	3	2	2026-07-01 08:50:31.064015+00	0
+309	0	1	0	10	20	1	5	3	2026-07-01 08:50:31.068571+00	0
+310	0	1	0	10	0	0	6	1	2026-07-01 08:51:31.049475+00	0
+311	0	2	0	10	0	0	3	2	2026-07-01 08:51:31.057529+00	0
+312	0	1	0	10	20	1	5	3	2026-07-01 08:51:31.062368+00	0
+313	0	1	0	10	0	0	6	1	2026-07-01 08:52:31.047186+00	0
+314	0	2	0	10	0	0	3	2	2026-07-01 08:52:31.054629+00	0
+315	0	1	0	10	20	1	5	3	2026-07-01 08:52:31.058781+00	0
+316	0	1	0	10	0	0	6	1	2026-07-01 08:53:31.038135+00	0
+317	0	2	0	10	0	0	3	2	2026-07-01 08:53:31.045724+00	0
+318	0	1	0	10	20	1	5	3	2026-07-01 08:53:31.053244+00	0
+319	0	1	0	10	0	0	6	1	2026-07-01 08:54:31.045555+00	0
+320	0	2	0	10	0	0	3	2	2026-07-01 08:54:31.065375+00	0
+321	0	1	0	10	20	1	5	3	2026-07-01 08:54:31.08071+00	0
+322	0	1	0	10	0	0	6	1	2026-07-01 08:55:41.877029+00	0
+323	0	1	0	10	0	0	6	1	2026-07-01 08:55:41.877031+00	0
+324	0	2	0	10	0	0	3	2	2026-07-01 08:55:42.214337+00	0
+325	0	2	0	10	0	0	3	2	2026-07-01 08:55:42.214895+00	0
+326	0	1	0	10	20	1	5	3	2026-07-01 08:55:42.276802+00	0
+327	0	1	0	10	20	1	5	3	2026-07-01 08:55:42.276733+00	0
+328	0	1	0	10	0	0	6	1	2026-07-01 08:56:40.823603+00	0
+329	0	2	0	10	0	0	3	2	2026-07-01 08:56:40.834746+00	0
+330	0	1	0	10	20	1	5	3	2026-07-01 08:56:40.846024+00	0
+331	0	1	0	10	0	0	6	1	2026-07-01 08:57:40.818308+00	0
+332	0	2	0	10	0	0	3	2	2026-07-01 08:57:40.829459+00	0
+333	0	1	0	10	20	1	5	3	2026-07-01 08:57:40.837225+00	0
+334	1	1	0	25	0	0	5	1	2026-07-01 08:58:40.815838+00	16.666666666666664
+335	0	2	0	10	0	0	3	2	2026-07-01 08:58:40.836846+00	0
+336	2	1	0	46	20	1	3	3	2026-07-01 08:58:40.855032+00	40
+337	5	1	0	85	0	0	1	1	2026-07-01 08:59:40.810543+00	83.33333333333334
+338	0	2	0	10	0	0	3	2	2026-07-01 08:59:40.824565+00	0
+339	5	1	0	100	20	1	0	3	2026-07-01 08:59:40.834199+00	100
+340	5	1	0	85	0	0	1	1	2026-07-01 09:00:40.796481+00	83.33333333333334
+341	0	2	0	10	0	0	3	2	2026-07-01 09:00:40.805807+00	0
+342	5	1	0	100	20	1	0	3	2026-07-01 09:00:40.812018+00	100
+343	5	1	0	85	0	0	1	1	2026-07-01 09:01:40.792224+00	83.33333333333334
+344	0	2	0	10	0	0	3	2	2026-07-01 09:01:40.803836+00	0
+345	5	1	0	100	20	1	0	3	2026-07-01 09:01:40.812881+00	100
+346	5	1	0	85	0	0	1	1	2026-07-01 09:02:40.787769+00	83.33333333333334
+347	0	2	0	10	0	0	3	2	2026-07-01 09:02:40.798585+00	0
+348	5	1	0	100	20	1	0	3	2026-07-01 09:02:40.805794+00	100
+349	5	1	0	85	0	0	1	1	2026-07-01 09:04:22.470392+00	83.33333333333334
+350	5	1	0	85	0	0	1	1	2026-07-01 09:04:22.478255+00	83.33333333333334
+351	0	2	0	10	0	0	3	2	2026-07-01 09:04:22.767247+00	0
+354	5	1	0	100	20	1	0	3	2026-07-01 09:04:22.814141+00	100
+355	1	1	0	81.66666666666667	100	6	1	1	2026-07-01 09:05:21.346967+00	83.33333333333334
+356	0	2	0	10	0	0	3	2	2026-07-01 09:05:21.356099+00	0
+357	2	1	0	97	120	6	0	3	2026-07-01 09:05:21.363693+00	100
+358	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:06:21.341759+00	83.33333333333334
+359	0	2	0	10	0	0	3	2	2026-07-01 09:06:21.350257+00	0
+360	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:06:21.359444+00	100
+361	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:07:21.331252+00	83.33333333333334
+362	0	2	0	10	0	0	3	2	2026-07-01 09:07:21.340729+00	0
+363	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:07:21.348137+00	100
+364	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:08:21.326441+00	83.33333333333334
+365	0	2	0	10	0	0	3	2	2026-07-01 09:08:21.335207+00	0
+366	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:08:21.341327+00	100
+367	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:09:21.323251+00	83.33333333333334
+368	0	2	0	10	0	0	3	2	2026-07-01 09:09:21.331971+00	0
+369	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:09:21.343175+00	100
+370	1	1	0	39.166666666666664	33.33333333333333	2	4	1	2026-07-01 09:10:21.314665+00	33.33333333333333
+371	0	2	0	10	0	0	3	2	2026-07-01 09:10:21.326641+00	0
+372	0	1	0	44	100	5	3	3	2026-07-01 09:10:21.335044+00	40
+373	0	1	0	10	0	0	6	1	2026-07-01 09:11:21.305719+00	0
+374	0	2	0	10	0	0	3	2	2026-07-01 09:11:21.316076+00	0
+375	0	1	0	10	20	1	5	3	2026-07-01 09:11:21.325995+00	0
+376	0	1	0	10	0	0	6	1	2026-07-01 09:12:21.298328+00	0
+377	0	2	0	10	0	0	3	2	2026-07-01 09:12:21.304263+00	0
+378	0	1	0	10	20	1	5	3	2026-07-01 09:12:21.311236+00	0
+379	0	1	0	10	0	0	6	1	2026-07-01 09:13:21.29324+00	0
+380	0	2	0	10	0	0	3	2	2026-07-01 09:13:21.301563+00	0
+381	0	1	0	10	20	1	5	3	2026-07-01 09:13:21.307547+00	0
+382	0	1	0	10	0	0	6	1	2026-07-01 09:14:21.289319+00	0
+383	0	2	0	10	0	0	3	2	2026-07-01 09:14:21.296912+00	0
+384	0	1	0	10	20	1	5	3	2026-07-01 09:14:21.304397+00	0
+385	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:15:21.299254+00	83.33333333333334
+386	0	2	0	10	0	0	3	2	2026-07-01 09:15:21.310239+00	0
+387	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:15:21.317688+00	100
+388	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:16:21.274676+00	83.33333333333334
+389	0	2	0	10	0	0	3	2	2026-07-01 09:16:21.279953+00	0
+390	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:16:21.28446+00	100
+391	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:17:21.269946+00	83.33333333333334
+392	0	2	0	10	0	0	3	2	2026-07-01 09:17:21.280352+00	0
+393	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:17:21.286603+00	100
+394	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:18:21.265272+00	83.33333333333334
+395	0	2	0	10	0	0	3	2	2026-07-01 09:18:21.271146+00	0
+396	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:18:21.275568+00	100
+397	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:19:21.258844+00	83.33333333333334
+398	0	2	0	10	0	0	3	2	2026-07-01 09:19:21.265766+00	0
+399	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:19:21.270919+00	100
+1222	0	1	0	10	0	0	6	1	2026-07-01 13:52:43.472841+00	0
+1223	0	2	0	10	0	0	3	2	2026-07-01 13:52:43.483184+00	0
+1224	0	1	0	10	20	1	5	3	2026-07-01 13:52:43.490509+00	0
+1225	0	1	0	10	0	0	6	1	2026-07-01 13:53:43.46458+00	0
+1226	0	2	0	10	0	0	3	2	2026-07-01 13:53:43.473275+00	0
+1227	0	1	0	10	20	1	5	3	2026-07-01 13:53:43.479354+00	0
+1228	0	1	0	10	0	0	6	1	2026-07-01 13:54:43.479892+00	0
+1229	0	2	0	10	0	0	3	2	2026-07-01 13:54:43.503041+00	0
+1230	0	1	0	10	20	1	5	3	2026-07-01 13:54:43.511751+00	0
+1231	0	1	0	10	0	0	6	1	2026-07-01 13:55:43.454191+00	0
+1232	0	2	0	10	0	0	3	2	2026-07-01 13:55:43.464379+00	0
+1233	0	1	0	10	20	1	5	3	2026-07-01 13:55:43.47073+00	0
+1234	0	1	0	10	0	0	6	1	2026-07-01 13:56:43.452017+00	0
+1235	0	2	0	10	0	0	3	2	2026-07-01 13:56:43.462901+00	0
+1236	0	1	0	10	20	1	5	3	2026-07-01 13:56:43.469601+00	0
+1237	0	1	0	10	0	0	6	1	2026-07-01 13:57:43.446518+00	0
+1238	0	2	0	10	0	0	3	2	2026-07-01 13:57:43.453782+00	0
+1239	0	1	0	10	20	1	5	3	2026-07-01 13:57:43.459041+00	0
+1240	0	1	0	10	0	0	6	1	2026-07-01 13:58:43.442868+00	0
+1241	0	2	0	10	0	0	3	2	2026-07-01 13:58:43.453483+00	0
+1242	0	1	0	10	20	1	5	3	2026-07-01 13:58:43.46046+00	0
+1243	0	1	0	10	0	0	6	1	2026-07-01 13:59:43.439142+00	0
+1244	0	2	0	10	0	0	3	2	2026-07-01 13:59:43.449595+00	0
+352	0	2	0	10	0	0	3	2	2026-07-01 09:04:22.772882+00	0
+353	5	1	0	100	20	1	0	3	2026-07-01 09:04:22.800203+00	100
+400	0	1	0	10	0	0	6	1	2026-07-01 09:20:21.254296+00	0
+401	0	2	0	10	0	0	3	2	2026-07-01 09:20:21.261724+00	0
+402	0	1	0	10	20	1	5	3	2026-07-01 09:20:21.265535+00	0
+403	0	1	0	10	0	0	6	1	2026-07-01 09:21:21.249274+00	0
+404	0	2	0	10	0	0	3	2	2026-07-01 09:21:21.256418+00	0
+405	0	1	0	10	20	1	5	3	2026-07-01 09:21:21.260391+00	0
+406	0	1	0	10	0	0	6	1	2026-07-01 09:22:21.244436+00	0
+407	0	2	0	10	0	0	3	2	2026-07-01 09:22:21.251772+00	0
+408	0	1	0	10	20	1	5	3	2026-07-01 09:22:21.255888+00	0
+409	0	1	0	10	0	0	6	1	2026-07-01 09:23:21.239502+00	0
+410	0	2	0	10	0	0	3	2	2026-07-01 09:23:21.247636+00	0
+411	0	1	0	10	20	1	5	3	2026-07-01 09:23:21.25196+00	0
+412	0	1	0	38.333333333333336	50	3	4	1	2026-07-01 09:24:21.232537+00	33.33333333333333
+413	0	2	0	10	0	0	3	2	2026-07-01 09:24:21.239376+00	0
+414	0	1	0	95	160	8	0	3	2026-07-01 09:24:21.24336+00	100
+415	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:25:21.228366+00	83.33333333333334
+416	0	2	0	10	0	0	3	2	2026-07-01 09:25:21.238141+00	0
+417	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:25:21.242055+00	100
+418	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:26:21.223274+00	83.33333333333334
+419	0	2	0	10	0	0	3	2	2026-07-01 09:26:21.230358+00	0
+420	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:26:21.234012+00	100
+421	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:27:21.217401+00	83.33333333333334
+422	0	2	0	10	0	0	3	2	2026-07-01 09:27:21.223329+00	0
+423	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:27:21.22973+00	100
+424	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:28:21.214845+00	83.33333333333334
+425	0	2	0	10	0	0	3	2	2026-07-01 09:28:21.221665+00	0
+426	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:28:21.226652+00	100
+427	0	1	0	52.5	100	6	3	1	2026-07-01 09:29:21.209529+00	50
+428	0	2	0	10	0	0	3	2	2026-07-01 09:29:21.218496+00	0
+429	1	1	0	28	20	1	4	3	2026-07-01 09:29:21.223905+00	20
+430	0	1	0	10	0	0	6	1	2026-07-01 09:30:21.200459+00	0
+431	0	2	0	10	0	0	3	2	2026-07-01 09:30:21.207119+00	0
+432	0	1	0	10	20	1	5	3	2026-07-01 09:30:21.211138+00	0
+433	0	1	0	10	0	0	6	1	2026-07-01 09:31:21.197524+00	0
+434	0	2	0	10	0	0	3	2	2026-07-01 09:31:21.205821+00	0
+435	0	1	0	10	20	1	5	3	2026-07-01 09:31:21.211442+00	0
+436	0	1	0	10	0	0	6	1	2026-07-01 09:32:21.189518+00	0
+437	0	2	0	10	0	0	3	2	2026-07-01 09:32:21.196237+00	0
+438	0	1	0	10	20	1	5	3	2026-07-01 09:32:21.201952+00	0
+439	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:33:21.185619+00	83.33333333333334
+440	0	2	0	10	0	0	3	2	2026-07-01 09:33:21.194404+00	0
+441	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:33:21.202763+00	100
+442	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:34:21.179903+00	83.33333333333334
+443	0	2	0	10	0	0	3	2	2026-07-01 09:34:21.184237+00	0
+444	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:34:21.187553+00	100
+445	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:35:21.17452+00	83.33333333333334
+446	0	2	0	10	0	0	3	2	2026-07-01 09:35:21.181386+00	0
+447	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:35:21.18541+00	100
+448	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:36:21.172181+00	83.33333333333334
+449	0	2	0	10	0	0	3	2	2026-07-01 09:36:21.180146+00	0
+450	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:36:21.18454+00	100
+451	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 09:37:21.164484+00	83.33333333333334
+452	0	2	0	10	0	0	3	2	2026-07-01 09:37:21.170656+00	0
+453	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 09:37:21.174039+00	100
+454	0	1	0	10	0	0	6	1	2026-07-01 09:38:21.162051+00	0
+455	0	2	0	10	0	0	3	2	2026-07-01 09:38:21.171493+00	0
+456	0	1	0	10	20	1	5	3	2026-07-01 09:38:21.176601+00	0
+457	0	1	0	10	0	0	6	1	2026-07-01 09:39:21.159606+00	0
+458	0	2	0	10	0	0	3	2	2026-07-01 09:39:21.1666+00	0
+459	0	1	0	10	20	1	5	3	2026-07-01 09:39:21.173188+00	0
+460	0	1	0	10	0	0	6	1	2026-07-01 09:40:21.150967+00	0
+461	0	2	0	10	0	0	3	2	2026-07-01 09:40:21.159097+00	0
+462	0	1	0	10	20	1	5	3	2026-07-01 09:40:21.163729+00	0
+463	0	1	0	10	0	0	6	1	2026-07-01 09:41:21.144467+00	0
+464	0	2	0	10	0	0	3	2	2026-07-01 09:41:21.154009+00	0
+465	0	1	0	10	20	1	5	3	2026-07-01 09:41:21.159107+00	0
+466	0	1	0	10	0	0	6	1	2026-07-01 09:42:21.140603+00	0
+467	0	2	0	10	0	0	3	2	2026-07-01 09:42:21.147212+00	0
+468	0	1	0	10	20	1	5	3	2026-07-01 09:42:21.151144+00	0
+469	0	1	0	10	0	0	6	1	2026-07-01 09:43:21.134488+00	0
+470	0	2	0	10	0	0	3	2	2026-07-01 09:43:21.14134+00	0
+471	0	1	0	10	20	1	5	3	2026-07-01 09:43:21.144929+00	0
+472	0	1	0	10	0	0	6	1	2026-07-01 09:44:21.131047+00	0
+473	0	2	0	10	0	0	3	2	2026-07-01 09:44:21.137395+00	0
+474	0	1	0	10	20	1	5	3	2026-07-01 09:44:21.141173+00	0
+475	0	1	0	10	0	0	6	1	2026-07-01 09:45:21.127437+00	0
+476	0	2	0	10	0	0	3	2	2026-07-01 09:45:21.13572+00	0
+477	0	1	0	10	20	1	5	3	2026-07-01 09:45:21.144995+00	0
+478	0	1	0	10	0	0	6	1	2026-07-01 09:46:21.12621+00	0
+479	0	2	0	10	0	0	3	2	2026-07-01 09:46:21.137074+00	0
+480	0	1	0	10	20	1	5	3	2026-07-01 09:46:21.14609+00	0
+481	0	1	0	10	0	0	6	1	2026-07-01 09:47:21.11546+00	0
+482	0	2	0	10	0	0	3	2	2026-07-01 09:47:21.123458+00	0
+483	0	1	0	10	20	1	5	3	2026-07-01 09:47:21.129482+00	0
+484	0	1	0	10	0	0	6	1	2026-07-01 09:48:21.114852+00	0
+485	0	2	0	10	0	0	3	2	2026-07-01 09:48:21.125808+00	0
+486	0	1	0	10	20	1	5	3	2026-07-01 09:48:21.131894+00	0
+487	0	1	0	10	0	0	6	1	2026-07-01 09:49:21.109022+00	0
+488	0	2	0	10	0	0	3	2	2026-07-01 09:49:21.114865+00	0
+489	0	1	0	10	20	1	5	3	2026-07-01 09:49:21.119699+00	0
+490	0	1	0	10	0	0	6	1	2026-07-01 09:50:21.11269+00	0
+491	0	2	0	10	0	0	3	2	2026-07-01 09:50:21.12021+00	0
+492	0	1	0	10	20	1	5	3	2026-07-01 09:50:21.125993+00	0
+493	0	1	0	10	0	0	6	1	2026-07-01 09:51:21.099075+00	0
+494	0	2	0	10	0	0	3	2	2026-07-01 09:51:21.104884+00	0
+495	0	1	0	10	20	1	5	3	2026-07-01 09:51:21.109605+00	0
+496	0	1	0	10	0	0	6	1	2026-07-01 09:52:21.09677+00	0
+497	0	2	0	10	0	0	3	2	2026-07-01 09:52:21.104421+00	0
+498	0	1	0	10	20	1	5	3	2026-07-01 09:52:21.111368+00	0
+499	0	1	0	10	0	0	6	1	2026-07-01 09:53:21.09782+00	0
+500	0	2	0	10	0	0	3	2	2026-07-01 09:53:21.110574+00	0
+501	0	1	0	10	20	1	5	3	2026-07-01 09:53:21.120615+00	0
+502	0	1	0	10	0	0	6	1	2026-07-01 09:54:21.085751+00	0
+503	0	2	0	10	0	0	3	2	2026-07-01 09:54:21.095291+00	0
+504	0	1	0	10	20	1	5	3	2026-07-01 09:54:21.102532+00	0
+505	0	1	0	10	0	0	6	1	2026-07-01 09:55:21.082327+00	0
+506	0	2	0	10	0	0	3	2	2026-07-01 09:55:21.092793+00	0
+507	0	1	0	10	20	1	5	3	2026-07-01 09:55:21.102657+00	0
+508	0	1	0	10	0	0	6	1	2026-07-01 09:56:21.077805+00	0
+509	0	2	0	10	0	0	3	2	2026-07-01 09:56:21.084305+00	0
+510	0	1	0	10	20	1	5	3	2026-07-01 09:56:21.091175+00	0
+511	0	1	0	10	0	0	6	1	2026-07-01 09:57:21.068681+00	0
+512	0	2	0	10	0	0	3	2	2026-07-01 09:57:21.076904+00	0
+513	0	1	0	10	20	1	5	3	2026-07-01 09:57:21.080968+00	0
+514	0	1	0	10	0	0	6	1	2026-07-01 09:58:21.064965+00	0
+515	0	2	0	10	0	0	3	2	2026-07-01 09:58:21.073826+00	0
+516	0	1	0	10	20	1	5	3	2026-07-01 09:58:21.077422+00	0
+517	0	1	0	10	0	0	6	1	2026-07-01 09:59:21.062194+00	0
+518	0	2	0	10	0	0	3	2	2026-07-01 09:59:21.068465+00	0
+519	0	1	0	10	20	1	5	3	2026-07-01 09:59:21.072961+00	0
+520	0	1	0	10	0	0	6	1	2026-07-01 10:00:21.055133+00	0
+521	0	2	0	10	0	0	3	2	2026-07-01 10:00:21.061832+00	0
+522	0	1	0	10	20	1	5	3	2026-07-01 10:00:21.065752+00	0
+523	0	1	0	10	0	0	6	1	2026-07-01 10:01:21.048465+00	0
+524	0	2	0	10	0	0	3	2	2026-07-01 10:01:21.054751+00	0
+525	0	1	0	10	20	1	5	3	2026-07-01 10:01:21.058235+00	0
+526	0	1	0	10	0	0	6	1	2026-07-01 10:02:21.046213+00	0
+527	0	2	0	10	0	0	3	2	2026-07-01 10:02:21.053607+00	0
+528	0	1	0	10	20	1	5	3	2026-07-01 10:02:21.057179+00	0
+529	0	1	0	10	0	0	6	1	2026-07-01 10:03:21.039712+00	0
+530	0	2	0	10	0	0	3	2	2026-07-01 10:03:21.047713+00	0
+531	0	1	0	10	20	1	5	3	2026-07-01 10:03:21.051479+00	0
+532	0	1	0	10	0	0	6	1	2026-07-01 10:04:21.033905+00	0
+533	0	2	0	10	0	0	3	2	2026-07-01 10:04:21.037967+00	0
+534	0	1	0	10	20	1	5	3	2026-07-01 10:04:21.040642+00	0
+535	0	1	0	10	0	0	6	1	2026-07-01 10:05:21.031008+00	0
+536	0	2	0	10	0	0	3	2	2026-07-01 10:05:21.037634+00	0
+537	0	1	0	10	20	1	5	3	2026-07-01 10:05:21.041695+00	0
+538	0	1	0	10	0	0	6	1	2026-07-01 10:06:21.028664+00	0
+539	0	2	0	10	0	0	3	2	2026-07-01 10:06:21.03627+00	0
+540	0	1	0	10	20	1	5	3	2026-07-01 10:06:21.039543+00	0
+541	0	1	0	10	0	0	6	1	2026-07-01 10:07:21.021103+00	0
+542	0	2	0	10	0	0	3	2	2026-07-01 10:07:21.027595+00	0
+543	0	1	0	10	20	1	5	3	2026-07-01 10:07:21.031467+00	0
+544	0	1	0	10	0	0	6	1	2026-07-01 10:08:21.017138+00	0
+545	0	2	0	10	0	0	3	2	2026-07-01 10:08:21.027826+00	0
+546	0	1	0	10	20	1	5	3	2026-07-01 10:08:21.034681+00	0
+547	0	1	0	10	0	0	6	1	2026-07-01 10:09:21.010749+00	0
+548	0	2	0	10	0	0	3	2	2026-07-01 10:09:21.018663+00	0
+549	0	1	0	10	20	1	5	3	2026-07-01 10:09:21.02756+00	0
+550	0	1	0	10	0	0	6	1	2026-07-01 10:10:21.009643+00	0
+551	0	2	0	10	0	0	3	2	2026-07-01 10:10:21.016496+00	0
+552	0	1	0	10	20	1	5	3	2026-07-01 10:10:21.026294+00	0
+553	0	1	0	10	0	0	6	1	2026-07-01 10:11:21.003894+00	0
+554	0	2	0	10	0	0	3	2	2026-07-01 10:11:21.009077+00	0
+555	0	1	0	10	20	1	5	3	2026-07-01 10:11:21.015649+00	0
+556	0	1	0	10	0	0	6	1	2026-07-01 10:12:20.998082+00	0
+557	0	2	0	10	0	0	3	2	2026-07-01 10:12:21.003743+00	0
+558	0	1	0	10	20	1	5	3	2026-07-01 10:12:21.00776+00	0
+559	0	1	0	10	0	0	6	1	2026-07-01 10:13:20.998169+00	0
+560	0	2	0	10	0	0	3	2	2026-07-01 10:13:21.010261+00	0
+561	0	1	0	10	20	1	5	3	2026-07-01 10:13:21.019394+00	0
+562	0	1	0	10	0	0	6	1	2026-07-01 10:14:21.008923+00	0
+563	0	2	0	10	0	0	3	2	2026-07-01 10:14:21.024583+00	0
+564	0	1	0	10	20	1	5	3	2026-07-01 10:14:21.035217+00	0
+565	0	1	0	10	0	0	6	1	2026-07-01 10:15:20.984769+00	0
+566	0	2	0	10	0	0	3	2	2026-07-01 10:15:20.991019+00	0
+567	0	1	0	10	20	1	5	3	2026-07-01 10:15:20.995278+00	0
+568	0	1	0	10	0	0	6	1	2026-07-01 10:16:20.982149+00	0
+569	0	2	0	10	0	0	3	2	2026-07-01 10:16:20.987893+00	0
+570	0	1	0	10	20	1	5	3	2026-07-01 10:16:20.991894+00	0
+571	0	1	0	10	0	0	6	1	2026-07-01 10:17:20.977263+00	0
+572	0	2	0	10	0	0	3	2	2026-07-01 10:17:20.98349+00	0
+573	0	1	0	10	20	1	5	3	2026-07-01 10:17:20.992037+00	0
+574	0	1	0	10	0	0	6	1	2026-07-01 10:18:20.971643+00	0
+575	0	2	0	10	0	0	3	2	2026-07-01 10:18:20.979721+00	0
+576	0	1	0	10	20	1	5	3	2026-07-01 10:18:20.984655+00	0
+577	0	1	0	10	0	0	6	1	2026-07-01 10:19:20.966663+00	0
+578	0	2	0	10	0	0	3	2	2026-07-01 10:19:20.973396+00	0
+579	0	1	0	10	20	1	5	3	2026-07-01 10:19:20.977624+00	0
+580	0	1	0	10	0	0	6	1	2026-07-01 10:20:20.962954+00	0
+581	0	2	0	10	0	0	3	2	2026-07-01 10:20:20.969119+00	0
+582	0	1	0	10	20	1	5	3	2026-07-01 10:20:20.976606+00	0
+583	0	1	0	10	0	0	6	1	2026-07-01 10:21:20.95916+00	0
+584	0	2	0	10	0	0	3	2	2026-07-01 10:21:20.965063+00	0
+585	0	1	0	10	20	1	5	3	2026-07-01 10:21:20.968552+00	0
+586	0	1	0	10	0	0	6	1	2026-07-01 10:22:20.954808+00	0
+587	0	2	0	10	0	0	3	2	2026-07-01 10:22:20.9614+00	0
+588	0	1	0	10	20	1	5	3	2026-07-01 10:22:20.965349+00	0
+589	0	1	0	10	0	0	6	1	2026-07-01 10:23:20.949496+00	0
+590	0	2	0	10	0	0	3	2	2026-07-01 10:23:20.955666+00	0
+591	0	1	0	10	20	1	5	3	2026-07-01 10:23:20.959159+00	0
+592	0	1	0	10	0	0	6	1	2026-07-01 10:24:20.946021+00	0
+593	0	2	0	10	0	0	3	2	2026-07-01 10:24:20.953195+00	0
+594	0	1	0	10	20	1	5	3	2026-07-01 10:24:20.956651+00	0
+595	0	1	0	10	0	0	6	1	2026-07-01 10:25:20.941723+00	0
+596	0	2	0	10	0	0	3	2	2026-07-01 10:25:20.948853+00	0
+597	0	1	0	10	20	1	5	3	2026-07-01 10:25:20.952844+00	0
+598	0	1	0	10	0	0	6	1	2026-07-01 10:26:20.938961+00	0
+599	0	2	0	10	0	0	3	2	2026-07-01 10:26:20.943369+00	0
+600	0	1	0	10	20	1	5	3	2026-07-01 10:26:20.948146+00	0
+601	0	1	0	10	0	0	6	1	2026-07-01 10:27:45.735128+00	0
+602	0	1	0	10	0	0	6	1	2026-07-01 10:27:45.735128+00	0
+603	0	2	0	10	0	0	3	2	2026-07-01 10:27:45.865537+00	0
+604	0	2	0	10	0	0	3	2	2026-07-01 10:27:45.86782+00	0
+605	0	1	0	10	20	1	5	3	2026-07-01 10:27:45.889193+00	0
+606	0	1	0	10	20	1	5	3	2026-07-01 10:27:45.89224+00	0
+607	0	1	0	10	0	0	6	1	2026-07-01 10:28:45.083404+00	0
+608	0	2	0	10	0	0	3	2	2026-07-01 10:28:45.098573+00	0
+609	0	1	0	10	20	1	5	3	2026-07-01 10:28:45.142625+00	0
+610	0	1	0	10	0	0	6	1	2026-07-01 10:29:45.078354+00	0
+611	0	2	0	10	0	0	3	2	2026-07-01 10:29:45.0899+00	0
+612	0	1	0	10	20	1	5	3	2026-07-01 10:29:45.100023+00	0
+613	0	1	0	10	0	0	6	1	2026-07-01 10:30:45.078271+00	0
+614	0	2	0	10	0	0	3	2	2026-07-01 10:30:45.092522+00	0
+615	0	1	0	10	20	1	5	3	2026-07-01 10:30:45.103273+00	0
+616	0	1	0	10	0	0	6	1	2026-07-01 10:31:45.074723+00	0
+617	0	2	0	10	0	0	3	2	2026-07-01 10:31:45.084684+00	0
+618	0	1	0	10	20	1	5	3	2026-07-01 10:31:45.095351+00	0
+619	0	1	0	10	0	0	6	1	2026-07-01 10:32:45.065339+00	0
+620	0	2	0	10	0	0	3	2	2026-07-01 10:32:45.074375+00	0
+621	0	1	0	10	20	1	5	3	2026-07-01 10:32:45.080583+00	0
+622	0	1	0	10	0	0	6	1	2026-07-01 10:33:45.063546+00	0
+623	0	2	0	10	0	0	3	2	2026-07-01 10:33:45.074234+00	0
+624	0	1	0	10	20	1	5	3	2026-07-01 10:33:45.080516+00	0
+625	0	1	0	10	0	0	6	1	2026-07-01 10:34:45.058416+00	0
+626	0	2	0	10	0	0	3	2	2026-07-01 10:34:45.07099+00	0
+627	0	1	0	10	20	1	5	3	2026-07-01 10:34:45.081528+00	0
+628	0	1	0	10	0	0	6	1	2026-07-01 10:35:45.054065+00	0
+629	0	2	0	10	0	0	3	2	2026-07-01 10:35:45.069526+00	0
+630	0	1	0	10	20	1	5	3	2026-07-01 10:35:45.081673+00	0
+631	0	1	0	10	0	0	6	1	2026-07-01 10:36:45.052712+00	0
+632	0	2	0	10	0	0	3	2	2026-07-01 10:36:45.060861+00	0
+633	0	1	0	10	20	1	5	3	2026-07-01 10:36:45.06619+00	0
+634	0	1	0	10	0	0	6	1	2026-07-01 10:37:45.044442+00	0
+635	0	2	0	10	0	0	3	2	2026-07-01 10:37:45.052567+00	0
+636	0	1	0	10	20	1	5	3	2026-07-01 10:37:45.057947+00	0
+637	0	1	0	10	0	0	6	1	2026-07-01 10:38:45.036993+00	0
+638	0	2	0	10	0	0	3	2	2026-07-01 10:38:45.046974+00	0
+639	0	1	0	10	20	1	5	3	2026-07-01 10:38:45.053356+00	0
+640	0	1	0	10	0	0	6	1	2026-07-01 10:39:45.032996+00	0
+641	0	2	0	10	0	0	3	2	2026-07-01 10:39:45.05585+00	0
+642	1	1	0	28	20	1	4	3	2026-07-01 10:39:45.07174+00	20
+643	5	1	0	85	0	0	1	1	2026-07-01 10:40:45.020322+00	83.33333333333334
+644	0	2	0	10	0	0	3	2	2026-07-01 10:40:45.027179+00	0
+645	5	1	0	100	20	1	0	3	2026-07-01 10:40:45.034604+00	100
+646	5	1	0	85	0	0	1	1	2026-07-01 10:41:45.012902+00	83.33333333333334
+647	0	2	0	10	0	0	3	2	2026-07-01 10:41:45.022319+00	0
+648	5	1	0	100	20	1	0	3	2026-07-01 10:41:45.027356+00	100
+649	4	1	0	84.16666666666667	16.666666666666664	1	1	1	2026-07-01 10:42:45.00412+00	83.33333333333334
+650	0	2	0	10	0	0	3	2	2026-07-01 10:42:45.012733+00	0
+651	5	1	0	100	20	1	0	3	2026-07-01 10:42:45.027705+00	100
+652	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 10:43:44.997534+00	83.33333333333334
+653	0	2	0	10	0	0	3	2	2026-07-01 10:43:45.006506+00	0
+654	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 10:43:45.011034+00	100
+655	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 10:44:44.992635+00	83.33333333333334
+656	0	2	0	10	0	0	3	2	2026-07-01 10:44:45.00025+00	0
+657	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 10:44:45.006014+00	100
+658	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 10:45:44.983555+00	83.33333333333334
+659	0	2	0	10	0	0	3	2	2026-07-01 10:45:44.991152+00	0
+660	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 10:45:44.997028+00	100
+661	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 10:46:44.978655+00	83.33333333333334
+662	0	2	0	10	0	0	3	2	2026-07-01 10:46:44.986878+00	0
+663	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 10:46:44.992583+00	100
+664	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 10:47:44.972479+00	83.33333333333334
+665	0	2	0	10	0	0	3	2	2026-07-01 10:47:44.980281+00	0
+666	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 10:47:44.985529+00	100
+667	0	1	0	10	0	0	6	1	2026-07-01 10:48:44.965314+00	0
+668	0	2	0	10	0	0	3	2	2026-07-01 10:48:44.973637+00	0
+669	0	1	0	10	20	1	5	3	2026-07-01 10:48:44.979224+00	0
+670	0	1	0	10	0	0	6	1	2026-07-01 10:49:44.957405+00	0
+671	0	2	0	10	0	0	3	2	2026-07-01 10:49:44.968521+00	0
+672	0	1	0	10	20	1	5	3	2026-07-01 10:49:44.973704+00	0
+673	0	1	0	10	0	0	6	1	2026-07-01 10:50:44.953467+00	0
+674	0	2	0	10	0	0	3	2	2026-07-01 10:50:44.961831+00	0
+675	0	1	0	10	20	1	5	3	2026-07-01 10:50:44.966731+00	0
+676	0	1	0	10	0	0	6	1	2026-07-01 10:51:44.947129+00	0
+677	0	2	0	10	0	0	3	2	2026-07-01 10:51:44.954962+00	0
+678	0	1	0	10	20	1	5	3	2026-07-01 10:51:44.959368+00	0
+679	0	1	0	10	0	0	6	1	2026-07-01 10:52:44.93873+00	0
+680	0	2	0	10	0	0	3	2	2026-07-01 10:52:44.94423+00	0
+681	0	1	0	10	20	1	5	3	2026-07-01 10:52:44.948626+00	0
+682	0	1	0	10	0	0	6	1	2026-07-01 10:53:44.932023+00	0
+683	0	2	0	10	0	0	3	2	2026-07-01 10:53:44.939028+00	0
+684	0	1	0	10	20	1	5	3	2026-07-01 10:53:44.943831+00	0
+685	0	1	0	10	0	0	6	1	2026-07-01 10:54:44.92886+00	0
+686	0	2	0	10	0	0	3	2	2026-07-01 10:54:44.937033+00	0
+687	0	1	0	10	20	1	5	3	2026-07-01 10:54:44.943303+00	0
+688	0	1	0	10	0	0	6	1	2026-07-01 10:55:44.926519+00	0
+689	0	2	0	10	0	0	3	2	2026-07-01 10:55:44.932442+00	0
+690	0	1	0	10	20	1	5	3	2026-07-01 10:55:44.93716+00	0
+691	0	1	0	10	0	0	6	1	2026-07-01 10:56:44.918514+00	0
+692	0	2	0	10	0	0	3	2	2026-07-01 10:56:44.92385+00	0
+693	0	1	0	10	20	1	5	3	2026-07-01 10:56:44.928897+00	0
+694	0	1	0	10	0	0	6	1	2026-07-01 10:57:44.916026+00	0
+695	0	2	0	10	0	0	3	2	2026-07-01 10:57:44.921865+00	0
+696	0	1	0	10	20	1	5	3	2026-07-01 10:57:44.925753+00	0
+697	0	1	0	10	0	0	6	1	2026-07-01 10:58:44.906519+00	0
+698	0	2	0	10	0	0	3	2	2026-07-01 10:58:44.91403+00	0
+699	0	1	0	10	20	1	5	3	2026-07-01 10:58:44.918288+00	0
+700	0	1	0	10	0	0	6	1	2026-07-01 10:59:44.899041+00	0
+701	0	2	0	10	0	0	3	2	2026-07-01 10:59:44.906099+00	0
+702	0	1	0	10	20	1	5	3	2026-07-01 10:59:44.911833+00	0
+703	0	1	0	10	0	0	6	1	2026-07-01 11:00:44.890479+00	0
+704	0	2	0	10	0	0	3	2	2026-07-01 11:00:44.897617+00	0
+705	0	1	0	10	20	1	5	3	2026-07-01 11:00:44.901912+00	0
+706	0	1	0	10	0	0	6	1	2026-07-01 11:01:44.881514+00	0
+707	0	2	0	10	0	0	3	2	2026-07-01 11:01:44.88806+00	0
+708	0	1	0	10	20	1	5	3	2026-07-01 11:01:44.892155+00	0
+709	0	1	0	10	0	0	6	1	2026-07-01 11:02:44.880624+00	0
+710	0	2	0	10	0	0	3	2	2026-07-01 11:02:44.889744+00	0
+711	0	1	0	10	20	1	5	3	2026-07-01 11:02:44.894732+00	0
+712	0	1	0	10	0	0	6	1	2026-07-01 11:03:44.876244+00	0
+713	0	2	0	10	0	0	3	2	2026-07-01 11:03:44.885348+00	0
+714	0	1	0	10	20	1	5	3	2026-07-01 11:03:44.88979+00	0
+715	0	1	0	10	0	0	6	1	2026-07-01 11:04:44.869169+00	0
+716	0	2	0	10	0	0	3	2	2026-07-01 11:04:44.877739+00	0
+717	0	1	0	10	20	1	5	3	2026-07-01 11:04:44.882085+00	0
+718	0	1	0	10	0	0	6	1	2026-07-01 11:05:44.860681+00	0
+719	0	2	0	10	0	0	3	2	2026-07-01 11:05:44.869004+00	0
+720	0	1	0	10	20	1	5	3	2026-07-01 11:05:44.87455+00	0
+721	0	1	0	10	0	0	6	1	2026-07-01 11:06:44.850035+00	0
+722	0	2	0	10	0	0	3	2	2026-07-01 11:06:44.856051+00	0
+723	0	1	0	10	20	1	5	3	2026-07-01 11:06:44.860686+00	0
+724	0	1	0	10	0	0	6	1	2026-07-01 11:07:44.847246+00	0
+725	0	2	0	10	0	0	3	2	2026-07-01 11:07:44.85642+00	0
+726	0	1	0	10	20	1	5	3	2026-07-01 11:07:44.863487+00	0
+727	0	1	0	10	0	0	6	1	2026-07-01 11:08:44.835222+00	0
+728	0	2	0	10	0	0	3	2	2026-07-01 11:08:44.844657+00	0
+729	0	1	0	10	20	1	5	3	2026-07-01 11:08:44.85378+00	0
+730	0	1	0	10	0	0	6	1	2026-07-01 11:09:44.828204+00	0
+731	0	2	0	10	0	0	3	2	2026-07-01 11:09:44.837307+00	0
+732	0	1	0	10	20	1	5	3	2026-07-01 11:09:44.844408+00	0
+733	0	1	0	10	0	0	6	1	2026-07-01 11:10:44.823149+00	0
+734	0	2	0	10	0	0	3	2	2026-07-01 11:10:44.833414+00	0
+735	0	1	0	10	20	1	5	3	2026-07-01 11:10:44.840496+00	0
+736	0	1	0	10	0	0	6	1	2026-07-01 11:11:44.813088+00	0
+737	0	2	0	10	0	0	3	2	2026-07-01 11:11:44.818993+00	0
+738	0	1	0	10	20	1	5	3	2026-07-01 11:11:44.825369+00	0
+739	0	1	0	10	0	0	6	1	2026-07-01 11:12:44.805359+00	0
+740	0	2	0	10	0	0	3	2	2026-07-01 11:12:44.817095+00	0
+741	0	1	0	10	20	1	5	3	2026-07-01 11:12:44.826443+00	0
+742	0	1	0	10	0	0	6	1	2026-07-01 11:13:44.803078+00	0
+743	0	2	0	10	0	0	3	2	2026-07-01 11:13:44.810805+00	0
+744	0	1	0	10	20	1	5	3	2026-07-01 11:13:44.815843+00	0
+745	0	1	0	10	0	0	6	1	2026-07-01 11:14:44.793609+00	0
+746	0	2	0	10	0	0	3	2	2026-07-01 11:14:44.800896+00	0
+747	0	1	0	10	20	1	5	3	2026-07-01 11:14:44.805279+00	0
+748	0	1	0	10	0	0	6	1	2026-07-01 11:15:44.788549+00	0
+749	0	2	0	10	0	0	3	2	2026-07-01 11:15:44.795149+00	0
+750	0	1	0	10	20	1	5	3	2026-07-01 11:15:44.799449+00	0
+751	0	1	0	10	0	0	6	1	2026-07-01 11:16:44.780833+00	0
+752	0	2	0	10	0	0	3	2	2026-07-01 11:16:44.786295+00	0
+753	0	1	0	10	20	1	5	3	2026-07-01 11:16:44.791259+00	0
+754	0	1	0	10	0	0	6	1	2026-07-01 11:17:44.776667+00	0
+755	0	2	0	10	0	0	3	2	2026-07-01 11:17:44.783041+00	0
+756	0	1	0	10	20	1	5	3	2026-07-01 11:17:44.787202+00	0
+757	0	1	0	10	0	0	6	1	2026-07-01 11:18:44.768395+00	0
+758	0	2	0	10	0	0	3	2	2026-07-01 11:18:44.775746+00	0
+759	0	1	0	10	20	1	5	3	2026-07-01 11:18:44.780018+00	0
+760	0	1	0	10	0	0	6	1	2026-07-01 11:19:44.763301+00	0
+761	0	2	0	10	0	0	3	2	2026-07-01 11:19:44.769826+00	0
+762	0	1	0	10	20	1	5	3	2026-07-01 11:19:44.773215+00	0
+763	0	1	0	10	0	0	6	1	2026-07-01 11:20:44.758024+00	0
+764	0	2	0	10	0	0	3	2	2026-07-01 11:20:44.765644+00	0
+765	0	1	0	10	20	1	5	3	2026-07-01 11:20:44.771212+00	0
+766	0	1	0	10	0	0	6	1	2026-07-01 11:21:44.752614+00	0
+767	0	2	0	10	0	0	3	2	2026-07-01 11:21:44.760174+00	0
+768	0	1	0	10	20	1	5	3	2026-07-01 11:21:44.766378+00	0
+769	0	1	0	10	0	0	6	1	2026-07-01 11:22:44.753453+00	0
+770	0	2	0	10	0	0	3	2	2026-07-01 11:22:44.763777+00	0
+771	0	1	0	10	20	1	5	3	2026-07-01 11:22:44.769624+00	0
+772	0	1	0	10	0	0	6	1	2026-07-01 11:23:44.743739+00	0
+773	0	2	0	10	0	0	3	2	2026-07-01 11:23:44.75216+00	0
+774	0	1	0	10	20	1	5	3	2026-07-01 11:23:44.757654+00	0
+775	0	1	0	10	0	0	6	1	2026-07-01 11:24:44.737714+00	0
+776	0	2	0	10	0	0	3	2	2026-07-01 11:24:44.751047+00	0
+777	0	1	0	10	20	1	5	3	2026-07-01 11:24:44.756377+00	0
+778	0	1	0	10	0	0	6	1	2026-07-01 11:25:44.735999+00	0
+779	0	2	0	10	0	0	3	2	2026-07-01 11:25:44.743902+00	0
+780	0	1	0	10	20	1	5	3	2026-07-01 11:25:44.749439+00	0
+781	0	1	0	10	0	0	6	1	2026-07-01 11:26:44.728526+00	0
+782	0	2	0	10	0	0	3	2	2026-07-01 11:26:44.736122+00	0
+783	0	1	0	10	20	1	5	3	2026-07-01 11:26:44.740629+00	0
+784	0	1	0	10	0	0	6	1	2026-07-01 11:27:44.723402+00	0
+785	0	2	0	10	0	0	3	2	2026-07-01 11:27:44.728783+00	0
+786	0	1	0	10	20	1	5	3	2026-07-01 11:27:44.733689+00	0
+787	0	1	0	10	0	0	6	1	2026-07-01 11:28:44.719804+00	0
+788	0	2	0	10	0	0	3	2	2026-07-01 11:28:44.724796+00	0
+789	0	1	0	10	20	1	5	3	2026-07-01 11:28:44.72926+00	0
+790	0	1	0	10	0	0	6	1	2026-07-01 11:29:44.709793+00	0
+791	0	2	0	10	0	0	3	2	2026-07-01 11:29:44.716102+00	0
+792	0	1	0	10	20	1	5	3	2026-07-01 11:29:44.720054+00	0
+793	0	1	0	10	0	0	6	1	2026-07-01 11:30:44.708144+00	0
+794	0	2	0	10	0	0	3	2	2026-07-01 11:30:44.715703+00	0
+795	0	1	0	10	20	1	5	3	2026-07-01 11:30:44.720956+00	0
+796	0	1	0	10	0	0	6	1	2026-07-01 11:31:44.698648+00	0
+797	0	2	0	10	0	0	3	2	2026-07-01 11:31:44.706027+00	0
+798	0	1	0	10	20	1	5	3	2026-07-01 11:31:44.711051+00	0
+799	0	1	0	10	0	0	6	1	2026-07-01 11:32:44.689201+00	0
+800	0	2	0	10	0	0	3	2	2026-07-01 11:32:44.696794+00	0
+801	0	1	0	10	20	1	5	3	2026-07-01 11:32:44.701052+00	0
+802	0	1	0	10	0	0	6	1	2026-07-01 11:33:44.685316+00	0
+803	0	2	0	10	0	0	3	2	2026-07-01 11:33:44.691184+00	0
+804	0	1	0	10	20	1	5	3	2026-07-01 11:33:44.695718+00	0
+805	0	1	0	10	0	0	6	1	2026-07-01 11:34:44.679713+00	0
+806	0	2	0	10	0	0	3	2	2026-07-01 11:34:44.685108+00	0
+807	0	1	0	10	20	1	5	3	2026-07-01 11:34:44.688748+00	0
+808	0	1	0	10	0	0	6	1	2026-07-01 11:35:44.669061+00	0
+809	0	2	0	10	0	0	3	2	2026-07-01 11:35:44.676267+00	0
+810	0	1	0	10	20	1	5	3	2026-07-01 11:35:44.681063+00	0
+811	0	1	0	10	0	0	6	1	2026-07-01 11:36:44.664321+00	0
+812	0	2	0	10	0	0	3	2	2026-07-01 11:36:44.670342+00	0
+813	0	1	0	10	20	1	5	3	2026-07-01 11:36:44.674012+00	0
+814	0	1	0	10	0	0	6	1	2026-07-01 11:37:44.657601+00	0
+815	0	2	0	10	0	0	3	2	2026-07-01 11:37:44.664703+00	0
+816	0	1	0	10	20	1	5	3	2026-07-01 11:37:44.668742+00	0
+817	0	1	0	10	0	0	6	1	2026-07-01 11:38:44.652599+00	0
+818	0	2	0	10	0	0	3	2	2026-07-01 11:38:44.660677+00	0
+819	0	1	0	10	20	1	5	3	2026-07-01 11:38:44.666486+00	0
+820	0	1	0	10	0	0	6	1	2026-07-01 11:39:44.651076+00	0
+821	0	2	0	10	0	0	3	2	2026-07-01 11:39:44.658163+00	0
+822	0	1	0	10	20	1	5	3	2026-07-01 11:39:44.663822+00	0
+823	0	1	0	10	0	0	6	1	2026-07-01 11:40:44.636769+00	0
+824	0	2	0	10	0	0	3	2	2026-07-01 11:40:44.644381+00	0
+825	0	1	0	10	20	1	5	3	2026-07-01 11:40:44.649373+00	0
+826	0	1	0	10	0	0	6	1	2026-07-01 11:41:44.639324+00	0
+827	0	2	0	10	0	0	3	2	2026-07-01 11:41:44.644989+00	0
+828	0	1	0	10	20	1	5	3	2026-07-01 11:41:44.649627+00	0
+829	0	1	0	10	0	0	6	1	2026-07-01 11:42:44.6266+00	0
+830	0	2	0	10	0	0	3	2	2026-07-01 11:42:44.634543+00	0
+831	0	1	0	10	20	1	5	3	2026-07-01 11:42:44.6408+00	0
+832	0	1	0	10	0	0	6	1	2026-07-01 11:43:44.619737+00	0
+833	0	2	0	10	0	0	3	2	2026-07-01 11:43:44.62656+00	0
+834	0	1	0	10	20	1	5	3	2026-07-01 11:43:44.630606+00	0
+835	0	1	0	10	0	0	6	1	2026-07-01 11:44:44.615224+00	0
+836	0	2	0	10	0	0	3	2	2026-07-01 11:44:44.620916+00	0
+837	0	1	0	10	20	1	5	3	2026-07-01 11:44:44.626472+00	0
+838	0	1	0	10	0	0	6	1	2026-07-01 11:45:44.609621+00	0
+839	0	2	0	10	0	0	3	2	2026-07-01 11:45:44.615078+00	0
+840	0	1	0	10	20	1	5	3	2026-07-01 11:45:44.619265+00	0
+841	0	1	0	10	0	0	6	1	2026-07-01 11:46:44.600259+00	0
+842	0	2	0	10	0	0	3	2	2026-07-01 11:46:44.607054+00	0
+843	0	1	0	10	20	1	5	3	2026-07-01 11:46:44.611904+00	0
+844	0	1	0	10	0	0	6	1	2026-07-01 11:47:44.59485+00	0
+845	0	2	0	10	0	0	3	2	2026-07-01 11:47:44.602683+00	0
+846	0	1	0	10	20	1	5	3	2026-07-01 11:47:44.606916+00	0
+847	0	1	0	10	0	0	6	1	2026-07-01 11:48:44.591397+00	0
+848	0	2	0	10	0	0	3	2	2026-07-01 11:48:44.599433+00	0
+849	0	1	0	10	20	1	5	3	2026-07-01 11:48:44.603724+00	0
+850	0	1	0	10	0	0	6	1	2026-07-01 11:49:44.585743+00	0
+851	0	2	0	10	0	0	3	2	2026-07-01 11:49:44.593641+00	0
+852	0	1	0	10	20	1	5	3	2026-07-01 11:49:44.598316+00	0
+853	0	1	0	10	0	0	6	1	2026-07-01 11:50:44.5778+00	0
+854	0	2	0	10	0	0	3	2	2026-07-01 11:50:44.583656+00	0
+855	0	1	0	10	20	1	5	3	2026-07-01 11:50:44.58752+00	0
+856	0	1	0	10	0	0	6	1	2026-07-01 11:51:44.572696+00	0
+857	0	2	0	10	0	0	3	2	2026-07-01 11:51:44.578757+00	0
+858	0	1	0	10	20	1	5	3	2026-07-01 11:51:44.583821+00	0
+859	0	1	0	10	0	0	6	1	2026-07-01 11:52:44.568175+00	0
+860	0	2	0	10	0	0	3	2	2026-07-01 11:52:44.576461+00	0
+861	0	1	0	10	20	1	5	3	2026-07-01 11:52:44.581155+00	0
+862	0	1	0	10	0	0	6	1	2026-07-01 11:53:44.564139+00	0
+863	0	2	0	10	0	0	3	2	2026-07-01 11:53:44.571285+00	0
+864	0	1	0	10	20	1	5	3	2026-07-01 11:53:44.575062+00	0
+865	0	1	0	10	0	0	6	1	2026-07-01 11:54:44.558121+00	0
+866	0	2	0	10	0	0	3	2	2026-07-01 11:54:44.563123+00	0
+867	0	1	0	10	20	1	5	3	2026-07-01 11:54:44.566881+00	0
+868	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 11:55:44.552056+00	83.33333333333334
+869	0	2	0	10	0	0	3	2	2026-07-01 11:55:44.559065+00	0
+870	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 11:55:44.56337+00	100
+871	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 11:56:44.550831+00	83.33333333333334
+872	0	2	0	10	0	0	3	2	2026-07-01 11:56:44.558464+00	0
+873	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 11:56:44.562479+00	100
+874	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 11:57:44.544846+00	83.33333333333334
+875	0	2	0	10	0	0	3	2	2026-07-01 11:57:44.558286+00	0
+876	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 11:57:44.56849+00	100
+877	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 11:58:44.541281+00	83.33333333333334
+878	0	2	0	10	0	0	3	2	2026-07-01 11:58:44.548852+00	0
+879	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 11:58:44.552741+00	100
+880	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 11:59:44.534498+00	83.33333333333334
+881	0	2	0	10	0	0	3	2	2026-07-01 11:59:44.539647+00	0
+882	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 11:59:44.543657+00	100
+883	0	1	0	10	0	0	6	1	2026-07-01 12:00:44.532006+00	0
+884	0	2	0	10	0	0	3	2	2026-07-01 12:00:44.540954+00	0
+885	0	1	0	10	20	1	5	3	2026-07-01 12:00:44.546501+00	0
+886	0	1	0	10	0	0	6	1	2026-07-01 12:01:44.525394+00	0
+887	0	2	0	10	0	0	3	2	2026-07-01 12:01:44.532854+00	0
+888	0	1	0	10	20	1	5	3	2026-07-01 12:01:44.537023+00	0
+889	0	1	0	10	0	0	6	1	2026-07-01 12:02:44.517495+00	0
+890	0	2	0	10	0	0	3	2	2026-07-01 12:02:44.524577+00	0
+891	0	1	0	10	20	1	5	3	2026-07-01 12:02:44.529922+00	0
+892	0	1	0	10	0	0	6	1	2026-07-01 12:03:44.512858+00	0
+893	0	2	0	10	0	0	3	2	2026-07-01 12:03:44.520361+00	0
+894	0	1	0	10	20	1	5	3	2026-07-01 12:03:44.524558+00	0
+895	0	1	0	10	0	0	6	1	2026-07-01 12:04:44.508775+00	0
+896	0	2	0	10	0	0	3	2	2026-07-01 12:04:44.519243+00	0
+897	0	1	0	10	20	1	5	3	2026-07-01 12:04:44.524704+00	0
+898	0	1	0	10	0	0	6	1	2026-07-01 12:05:44.504122+00	0
+899	0	2	0	10	0	0	3	2	2026-07-01 12:05:44.511021+00	0
+900	0	1	0	10	20	1	5	3	2026-07-01 12:05:44.514888+00	0
+901	0	1	0	10	0	0	6	1	2026-07-01 12:06:44.501957+00	0
+902	0	2	0	10	0	0	3	2	2026-07-01 12:06:44.511245+00	0
+903	0	1	0	10	20	1	5	3	2026-07-01 12:06:44.516235+00	0
+904	0	1	0	10	0	0	6	1	2026-07-01 12:07:44.493487+00	0
+905	0	2	0	10	0	0	3	2	2026-07-01 12:07:44.497348+00	0
+906	0	1	0	10	20	1	5	3	2026-07-01 12:07:44.500578+00	0
+907	0	1	0	10	0	0	6	1	2026-07-01 12:08:44.487579+00	0
+908	0	2	0	10	0	0	3	2	2026-07-01 12:08:44.494934+00	0
+909	0	1	0	10	20	1	5	3	2026-07-01 12:08:44.499295+00	0
+910	0	1	0	10	0	0	6	1	2026-07-01 12:09:44.484713+00	0
+911	0	2	0	10	0	0	3	2	2026-07-01 12:09:44.49114+00	0
+912	0	1	0	10	20	1	5	3	2026-07-01 12:09:44.495286+00	0
+913	0	1	0	10	0	0	6	1	2026-07-01 12:10:44.477723+00	0
+914	0	2	0	10	0	0	3	2	2026-07-01 12:10:44.485622+00	0
+915	0	1	0	10	20	1	5	3	2026-07-01 12:10:44.489748+00	0
+916	0	1	0	10	0	0	6	1	2026-07-01 12:11:44.477232+00	0
+917	0	2	0	10	0	0	3	2	2026-07-01 12:11:44.485382+00	0
+918	0	1	0	10	20	1	5	3	2026-07-01 12:11:44.489939+00	0
+919	0	1	0	10	0	0	6	1	2026-07-01 12:12:44.469602+00	0
+920	0	2	0	10	0	0	3	2	2026-07-01 12:12:44.475863+00	0
+921	0	1	0	10	20	1	5	3	2026-07-01 12:12:44.480101+00	0
+922	0	1	0	10	0	0	6	1	2026-07-01 12:13:44.468535+00	0
+923	0	2	0	10	0	0	3	2	2026-07-01 12:13:44.477438+00	0
+924	0	1	0	10	20	1	5	3	2026-07-01 12:13:44.48156+00	0
+925	0	1	0	10	0	0	6	1	2026-07-01 12:14:44.461117+00	0
+926	0	2	0	10	0	0	3	2	2026-07-01 12:14:44.46809+00	0
+927	0	1	0	10	20	1	5	3	2026-07-01 12:14:44.473017+00	0
+928	0	1	0	10	0	0	6	1	2026-07-01 12:15:44.462237+00	0
+929	0	2	0	10	0	0	3	2	2026-07-01 12:15:44.470219+00	0
+930	0	1	0	10	20	1	5	3	2026-07-01 12:15:44.474376+00	0
+931	0	1	0	10	0	0	6	1	2026-07-01 12:16:44.452453+00	0
+932	0	2	0	10	0	0	3	2	2026-07-01 12:16:44.463446+00	0
+933	0	1	0	10	20	1	5	3	2026-07-01 12:16:44.469127+00	0
+934	0	1	0	10	0	0	6	1	2026-07-01 12:17:44.447183+00	0
+935	0	2	0	10	0	0	3	2	2026-07-01 12:17:44.453357+00	0
+936	0	1	0	10	20	1	5	3	2026-07-01 12:17:44.459561+00	0
+937	0	1	0	10	0	0	6	1	2026-07-01 12:18:32.939961+00	0
+938	0	1	0	10	0	0	6	1	2026-07-01 12:18:32.93996+00	0
+939	0	2	0	10	0	0	3	2	2026-07-01 12:18:33.06701+00	0
+940	0	2	0	10	0	0	3	2	2026-07-01 12:18:33.06701+00	0
+941	0	1	0	10	20	1	5	3	2026-07-01 12:18:33.092561+00	0
+942	0	1	0	10	20	1	5	3	2026-07-01 12:18:33.099026+00	0
+943	0	1	0	10	0	0	6	1	2026-07-01 12:19:32.347797+00	0
+944	0	2	0	10	0	0	3	2	2026-07-01 12:19:32.35803+00	0
+945	0	1	0	10	20	1	5	3	2026-07-01 12:19:32.368137+00	0
+946	0	1	0	10	0	0	6	1	2026-07-01 12:20:32.339869+00	0
+947	0	2	0	10	0	0	3	2	2026-07-01 12:20:32.349564+00	0
+948	0	1	0	10	20	1	5	3	2026-07-01 12:20:32.357152+00	0
+949	0	1	0	10	0	0	6	1	2026-07-01 12:21:32.330472+00	0
+950	0	2	0	10	0	0	3	2	2026-07-01 12:21:32.340562+00	0
+951	0	1	0	10	20	1	5	3	2026-07-01 12:21:32.349314+00	0
+952	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 12:22:32.323179+00	83.33333333333334
+953	0	2	0	10	0	0	3	2	2026-07-01 12:22:32.333875+00	0
+954	0	1	0	95	200	10	0	3	2026-07-01 12:22:32.34068+00	100
+955	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 12:23:32.319602+00	83.33333333333334
+956	0	2	0	10	0	0	3	2	2026-07-01 12:23:32.333096+00	0
+957	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 12:23:32.340275+00	100
+958	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 12:24:32.312071+00	83.33333333333334
+959	0	2	0	10	0	0	3	2	2026-07-01 12:24:32.325778+00	0
+960	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 12:24:32.33703+00	100
+961	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 12:25:32.308344+00	83.33333333333334
+962	0	2	0	10	0	0	3	2	2026-07-01 12:25:32.316124+00	0
+963	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 12:25:32.323518+00	100
+964	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-01 12:26:32.309314+00	83.33333333333334
+965	0	2	0	10	0	0	3	2	2026-07-01 12:26:32.320547+00	0
+966	0	1	0	95	220.00000000000003	11	0	3	2026-07-01 12:26:32.329815+00	100
+967	0	1	0	10	0	0	6	1	2026-07-01 12:27:32.30071+00	0
+968	0	2	0	10	0	0	3	2	2026-07-01 12:27:32.308545+00	0
+969	0	1	0	10	20	1	5	3	2026-07-01 12:27:32.315519+00	0
+970	0	1	0	10	0	0	6	1	2026-07-01 12:28:32.292991+00	0
+971	0	2	0	10	0	0	3	2	2026-07-01 12:28:32.302718+00	0
+972	0	1	0	10	20	1	5	3	2026-07-01 12:28:32.307882+00	0
+973	0	1	0	10	0	0	6	1	2026-07-01 12:29:32.292466+00	0
+974	0	2	0	10	0	0	3	2	2026-07-01 12:29:32.299032+00	0
+975	0	1	0	10	20	1	5	3	2026-07-01 12:29:32.305993+00	0
+976	0	1	0	10	0	0	6	1	2026-07-01 12:30:32.285623+00	0
+977	0	2	0	10	0	0	3	2	2026-07-01 12:30:32.293312+00	0
+978	0	1	0	10	20	1	5	3	2026-07-01 12:30:32.298149+00	0
+979	0	1	0	10	0	0	6	1	2026-07-01 12:31:32.280693+00	0
+980	0	2	0	10	0	0	3	2	2026-07-01 12:31:32.287958+00	0
+981	0	1	0	10	20	1	5	3	2026-07-01 12:31:32.295455+00	0
+982	0	1	0	10	0	0	6	1	2026-07-01 12:32:32.277174+00	0
+983	0	2	0	10	0	0	3	2	2026-07-01 12:32:32.285215+00	0
+984	0	1	0	10	20	1	5	3	2026-07-01 12:32:32.291342+00	0
+985	0	1	0	10	0	0	6	1	2026-07-01 12:33:32.277668+00	0
+986	0	2	0	10	0	0	3	2	2026-07-01 12:33:32.288202+00	0
+987	0	1	0	10	20	1	5	3	2026-07-01 12:33:32.293991+00	0
+988	0	1	0	10	0	0	6	1	2026-07-01 12:34:32.273894+00	0
+989	0	2	0	10	0	0	3	2	2026-07-01 12:34:32.281658+00	0
+990	0	1	0	10	20	1	5	3	2026-07-01 12:34:32.286789+00	0
+991	0	1	0	10	0	0	6	1	2026-07-01 12:35:32.270513+00	0
+992	0	2	0	10	0	0	3	2	2026-07-01 12:35:32.277155+00	0
+993	0	1	0	10	20	1	5	3	2026-07-01 12:35:32.28223+00	0
+994	0	1	0	10	0	0	6	1	2026-07-01 12:36:32.265568+00	0
+995	0	2	0	10	0	0	3	2	2026-07-01 12:36:32.270238+00	0
+996	0	1	0	10	20	1	5	3	2026-07-01 12:36:32.27496+00	0
+997	0	1	0	10	0	0	6	1	2026-07-01 12:37:32.262776+00	0
+998	0	2	0	10	0	0	3	2	2026-07-01 12:37:32.267592+00	0
+999	0	1	0	10	20	1	5	3	2026-07-01 12:37:32.271977+00	0
+1000	0	1	0	10	0	0	6	1	2026-07-01 12:38:32.268174+00	0
+1001	0	2	0	10	0	0	3	2	2026-07-01 12:38:32.281925+00	0
+1002	0	1	0	10	20	1	5	3	2026-07-01 12:38:32.289133+00	0
+1003	0	1	0	10	0	0	6	1	2026-07-01 12:39:32.271379+00	0
+1004	0	2	0	10	0	0	3	2	2026-07-01 12:39:32.283169+00	0
+1005	0	1	0	10	20	1	5	3	2026-07-01 12:39:32.290603+00	0
+1006	0	1	0	10	0	0	6	1	2026-07-01 12:41:44.910213+00	0
+1007	0	1	0	10	0	0	6	1	2026-07-01 12:41:44.911535+00	0
+1008	0	2	0	10	0	0	3	2	2026-07-01 12:41:45.151402+00	0
+1009	0	2	0	10	0	0	3	2	2026-07-01 12:41:45.168385+00	0
+1010	0	1	0	10	20	1	5	3	2026-07-01 12:41:45.210009+00	0
+1011	0	1	0	10	20	1	5	3	2026-07-01 12:41:45.236242+00	0
+1012	0	1	0	10	0	0	6	1	2026-07-01 12:42:43.800307+00	0
+1013	0	2	0	10	0	0	3	2	2026-07-01 12:42:43.809596+00	0
+1014	0	1	0	10	20	1	5	3	2026-07-01 12:42:43.817418+00	0
+1015	0	1	0	10	0	0	6	1	2026-07-01 12:43:43.803454+00	0
+1016	0	2	0	10	0	0	3	2	2026-07-01 12:43:43.819712+00	0
+1017	0	1	0	10	20	1	5	3	2026-07-01 12:43:43.833741+00	0
+1018	0	1	0	10	0	0	6	1	2026-07-01 12:44:43.792603+00	0
+1019	0	2	0	10	0	0	3	2	2026-07-01 12:44:43.80193+00	0
+1020	0	1	0	10	20	1	5	3	2026-07-01 12:44:43.808546+00	0
+1021	0	1	0	10	0	0	6	1	2026-07-01 12:45:43.787333+00	0
+1022	0	2	0	10	0	0	3	2	2026-07-01 12:45:43.797154+00	0
+1023	0	1	0	10	20	1	5	3	2026-07-01 12:45:43.804004+00	0
+1024	0	1	0	10	0	0	6	1	2026-07-01 12:46:43.782841+00	0
+1025	0	2	0	10	0	0	3	2	2026-07-01 12:46:43.790306+00	0
+1026	0	1	0	10	20	1	5	3	2026-07-01 12:46:43.801157+00	0
+1027	0	1	0	10	0	0	6	1	2026-07-01 12:47:43.778081+00	0
+1028	0	2	0	10	0	0	3	2	2026-07-01 12:47:43.790809+00	0
+1029	0	1	0	10	20	1	5	3	2026-07-01 12:47:43.799758+00	0
+1030	0	1	0	10	0	0	6	1	2026-07-01 12:48:43.769788+00	0
+1031	0	2	0	10	0	0	3	2	2026-07-01 12:48:43.777875+00	0
+1032	0	1	0	10	20	1	5	3	2026-07-01 12:48:43.785387+00	0
+1033	0	1	0	10	0	0	6	1	2026-07-01 12:49:43.77005+00	0
+1034	0	2	0	10	0	0	3	2	2026-07-01 12:49:43.780055+00	0
+1035	0	1	0	10	20	1	5	3	2026-07-01 12:49:43.788264+00	0
+1036	0	1	0	10	0	0	6	1	2026-07-01 12:50:43.76214+00	0
+1037	0	2	0	10	0	0	3	2	2026-07-01 12:50:43.773362+00	0
+1038	0	1	0	10	20	1	5	3	2026-07-01 12:50:43.780264+00	0
+1039	0	1	0	10	0	0	6	1	2026-07-01 12:51:43.758922+00	0
+1040	0	2	0	10	0	0	3	2	2026-07-01 12:51:43.768222+00	0
+1041	0	1	0	10	20	1	5	3	2026-07-01 12:51:43.774638+00	0
+1042	0	1	0	10	0	0	6	1	2026-07-01 12:52:43.756199+00	0
+1043	0	2	0	10	0	0	3	2	2026-07-01 12:52:43.764037+00	0
+1044	0	1	0	10	20	1	5	3	2026-07-01 12:52:43.770873+00	0
+1045	0	1	0	10	0	0	6	1	2026-07-01 12:53:43.745423+00	0
+1046	0	2	0	10	0	0	3	2	2026-07-01 12:53:43.757073+00	0
+1047	0	1	0	10	20	1	5	3	2026-07-01 12:53:43.764271+00	0
+1048	0	1	0	10	0	0	6	1	2026-07-01 12:54:43.741316+00	0
+1049	0	2	0	10	0	0	3	2	2026-07-01 12:54:43.756744+00	0
+1050	0	1	0	10	20	1	5	3	2026-07-01 12:54:43.76514+00	0
+1051	0	1	0	10	0	0	6	1	2026-07-01 12:55:43.736417+00	0
+1052	0	2	0	10	0	0	3	2	2026-07-01 12:55:43.745762+00	0
+1053	0	1	0	10	20	1	5	3	2026-07-01 12:55:43.753457+00	0
+1054	0	1	0	10	0	0	6	1	2026-07-01 12:56:43.736401+00	0
+1055	0	2	0	10	0	0	3	2	2026-07-01 12:56:43.745515+00	0
+1056	0	1	0	10	20	1	5	3	2026-07-01 12:56:43.751224+00	0
+1057	0	1	0	10	0	0	6	1	2026-07-01 12:57:43.727392+00	0
+1058	0	2	0	10	0	0	3	2	2026-07-01 12:57:43.736852+00	0
+1059	0	1	0	10	20	1	5	3	2026-07-01 12:57:43.743791+00	0
+1245	0	1	0	10	20	1	5	3	2026-07-01 13:59:43.456001+00	0
+1246	0	1	0	10	0	0	6	1	2026-07-01 14:00:43.434251+00	0
+1247	0	2	0	10	0	0	3	2	2026-07-01 14:00:43.443676+00	0
+1248	0	1	0	10	20	1	5	3	2026-07-01 14:00:43.449432+00	0
+1249	0	1	0	10	0	0	6	1	2026-07-01 14:01:43.427603+00	0
+1250	0	2	0	10	0	0	3	2	2026-07-01 14:01:43.436207+00	0
+1251	0	1	0	10	20	1	5	3	2026-07-01 14:01:43.442978+00	0
+1252	0	1	0	10	0	0	6	1	2026-07-01 14:02:43.423994+00	0
+1253	0	2	0	10	0	0	3	2	2026-07-01 14:02:43.432169+00	0
+1254	0	1	0	10	20	1	5	3	2026-07-01 14:02:43.437948+00	0
+1255	0	1	0	10	0	0	6	1	2026-07-01 14:03:43.418193+00	0
+1256	0	2	0	10	0	0	3	2	2026-07-01 14:03:43.425818+00	0
+1257	0	1	0	10	20	1	5	3	2026-07-01 14:03:43.431871+00	0
+1258	0	1	0	10	0	0	6	1	2026-07-01 14:04:43.413479+00	0
+1259	0	2	0	10	0	0	3	2	2026-07-01 14:04:43.422082+00	0
+1260	0	1	0	10	20	1	5	3	2026-07-01 14:04:43.426966+00	0
+1273	0	1	0	10	0	0	6	1	2026-07-01 14:09:43.395103+00	0
+1274	0	2	0	10	0	0	3	2	2026-07-01 14:09:43.408291+00	0
+1275	0	1	0	10	20	1	5	3	2026-07-01 14:09:43.419089+00	0
+1294	0	1	0	10	0	0	6	1	2026-07-03 04:56:04.963702+00	0
+1296	0	2	0	10	0	0	3	2	2026-07-03 04:56:05.106403+00	0
+1299	0	1	0	10	20	1	5	3	2026-07-03 04:56:05.146851+00	0
+1333	0	1	0	10	0	0	6	1	2026-07-03 05:08:04.280774+00	0
+1334	0	2	0	10	0	0	3	2	2026-07-03 05:08:04.288529+00	0
+1335	0	1	0	10	20	1	5	3	2026-07-03 05:08:04.295093+00	0
+1336	0	1	0	10	0	0	6	1	2026-07-03 05:09:04.276852+00	0
+1337	0	2	0	10	0	0	3	2	2026-07-03 05:09:04.286256+00	0
+1338	0	1	0	10	20	1	5	3	2026-07-03 05:09:04.292752+00	0
+1339	0	1	0	10	0	0	6	1	2026-07-03 05:10:04.271782+00	0
+1340	0	2	0	10	0	0	3	2	2026-07-03 05:10:04.281172+00	0
+1341	0	1	0	10	20	1	5	3	2026-07-03 05:10:04.291915+00	0
+1342	0	1	0	10	0	0	6	1	2026-07-03 05:11:04.267336+00	0
+1343	0	2	0	10	0	0	3	2	2026-07-03 05:11:04.273815+00	0
+1344	0	1	0	10	20	1	5	3	2026-07-03 05:11:04.279452+00	0
+1345	0	1	0	10	0	0	6	1	2026-07-03 05:12:04.262474+00	0
+1346	0	2	0	10	0	0	3	2	2026-07-03 05:12:04.271356+00	0
+1347	0	1	0	10	20	1	5	3	2026-07-03 05:12:04.277161+00	0
+1348	0	1	0	10	0	0	6	1	2026-07-03 05:13:04.258466+00	0
+1060	0	1	0	10	0	0	6	1	2026-07-01 12:58:43.729884+00	0
+1061	0	2	0	10	0	0	3	2	2026-07-01 12:58:43.73899+00	0
+1062	0	1	0	10	20	1	5	3	2026-07-01 12:58:43.748279+00	0
+1063	0	1	0	10	0	0	6	1	2026-07-01 12:59:43.727794+00	0
+1064	0	2	0	10	0	0	3	2	2026-07-01 12:59:43.741727+00	0
+1065	0	1	0	10	20	1	5	3	2026-07-01 12:59:43.74951+00	0
+1066	0	1	0	10	0	0	6	1	2026-07-01 13:00:43.715072+00	0
+1067	0	2	0	10	0	0	3	2	2026-07-01 13:00:43.727408+00	0
+1068	0	1	0	10	20	1	5	3	2026-07-01 13:00:43.736025+00	0
+1069	0	1	0	10	0	0	6	1	2026-07-01 13:01:43.713747+00	0
+1070	0	2	0	10	0	0	3	2	2026-07-01 13:01:43.731863+00	0
+1071	0	1	0	10	20	1	5	3	2026-07-01 13:01:43.741775+00	0
+1072	0	1	0	10	0	0	6	1	2026-07-01 13:02:43.706401+00	0
+1073	0	2	0	10	0	0	3	2	2026-07-01 13:02:43.718422+00	0
+1074	0	1	0	10	20	1	5	3	2026-07-01 13:02:43.727093+00	0
+1075	0	1	0	10	0	0	6	1	2026-07-01 13:03:43.700906+00	0
+1076	0	2	0	10	0	0	3	2	2026-07-01 13:03:43.713982+00	0
+1077	0	1	0	10	20	1	5	3	2026-07-01 13:03:43.723854+00	0
+1078	0	1	0	10	0	0	6	1	2026-07-01 13:04:43.696577+00	0
+1079	0	2	0	10	0	0	3	2	2026-07-01 13:04:43.705632+00	0
+1080	0	1	0	10	20	1	5	3	2026-07-01 13:04:43.714864+00	0
+1081	0	1	0	10	0	0	6	1	2026-07-01 13:05:43.688368+00	0
+1082	0	2	0	10	0	0	3	2	2026-07-01 13:05:43.697305+00	0
+1083	0	1	0	10	20	1	5	3	2026-07-01 13:05:43.70714+00	0
+1084	0	1	0	10	0	0	6	1	2026-07-01 13:06:43.687064+00	0
+1085	0	2	0	10	0	0	3	2	2026-07-01 13:06:43.697028+00	0
+1086	0	1	0	10	20	1	5	3	2026-07-01 13:06:43.704195+00	0
+1087	0	1	0	10	0	0	6	1	2026-07-01 13:07:43.679509+00	0
+1088	0	2	0	10	0	0	3	2	2026-07-01 13:07:43.686443+00	0
+1089	0	1	0	10	20	1	5	3	2026-07-01 13:07:43.692782+00	0
+1090	0	1	0	10	0	0	6	1	2026-07-01 13:08:43.676736+00	0
+1091	0	2	0	10	0	0	3	2	2026-07-01 13:08:43.685416+00	0
+1092	0	1	0	10	20	1	5	3	2026-07-01 13:08:43.692361+00	0
+1093	0	1	0	10	0	0	6	1	2026-07-01 13:09:43.6741+00	0
+1094	0	2	0	10	0	0	3	2	2026-07-01 13:09:43.684428+00	0
+1095	0	1	0	10	20	1	5	3	2026-07-01 13:09:43.691504+00	0
+1096	0	1	0	10	0	0	6	1	2026-07-01 13:10:43.669343+00	0
+1097	0	2	0	10	0	0	3	2	2026-07-01 13:10:43.677023+00	0
+1098	0	1	0	10	20	1	5	3	2026-07-01 13:10:43.684125+00	0
+1099	0	1	0	10	0	0	6	1	2026-07-01 13:11:43.667216+00	0
+1100	0	2	0	10	0	0	3	2	2026-07-01 13:11:43.676498+00	0
+1101	0	1	0	10	20	1	5	3	2026-07-01 13:11:43.682736+00	0
+1102	0	1	0	10	0	0	6	1	2026-07-01 13:12:43.658798+00	0
+1103	0	2	0	10	0	0	3	2	2026-07-01 13:12:43.670356+00	0
+1104	0	1	0	10	20	1	5	3	2026-07-01 13:12:43.678005+00	0
+1105	0	1	0	10	0	0	6	1	2026-07-01 13:13:43.659988+00	0
+1106	0	2	0	10	0	0	3	2	2026-07-01 13:13:43.670741+00	0
+1107	0	1	0	10	20	1	5	3	2026-07-01 13:13:43.67928+00	0
+1108	0	1	0	10	0	0	6	1	2026-07-01 13:14:43.652508+00	0
+1109	0	2	0	10	0	0	3	2	2026-07-01 13:14:43.661907+00	0
+1110	0	1	0	10	20	1	5	3	2026-07-01 13:14:43.669805+00	0
+1111	0	1	0	10	0	0	6	1	2026-07-01 13:15:43.643569+00	0
+1112	0	2	0	10	0	0	3	2	2026-07-01 13:15:43.651733+00	0
+1113	0	1	0	10	20	1	5	3	2026-07-01 13:15:43.658077+00	0
+1114	0	1	0	10	0	0	6	1	2026-07-01 13:16:43.646324+00	0
+1115	0	2	0	10	0	0	3	2	2026-07-01 13:16:43.654493+00	0
+1116	0	1	0	10	20	1	5	3	2026-07-01 13:16:43.661252+00	0
+1117	0	1	0	10	0	0	6	1	2026-07-01 13:17:43.636939+00	0
+1118	0	2	0	10	0	0	3	2	2026-07-01 13:17:43.648406+00	0
+1119	0	1	0	10	20	1	5	3	2026-07-01 13:17:43.655593+00	0
+1120	0	1	0	10	0	0	6	1	2026-07-01 13:18:43.630357+00	0
+1121	0	2	0	10	0	0	3	2	2026-07-01 13:18:43.639273+00	0
+1122	0	1	0	10	20	1	5	3	2026-07-01 13:18:43.648312+00	0
+1123	0	1	0	10	0	0	6	1	2026-07-01 13:19:43.626499+00	0
+1124	0	2	0	10	0	0	3	2	2026-07-01 13:19:43.635771+00	0
+1125	0	1	0	10	20	1	5	3	2026-07-01 13:19:43.642232+00	0
+1126	0	1	0	10	0	0	6	1	2026-07-01 13:20:43.621025+00	0
+1127	0	2	0	10	0	0	3	2	2026-07-01 13:20:43.63184+00	0
+1128	0	1	0	10	20	1	5	3	2026-07-01 13:20:43.639604+00	0
+1129	0	1	0	10	0	0	6	1	2026-07-01 13:21:43.617965+00	0
+1130	0	2	0	10	0	0	3	2	2026-07-01 13:21:43.628245+00	0
+1131	0	1	0	10	20	1	5	3	2026-07-01 13:21:43.638387+00	0
+1132	0	1	0	10	0	0	6	1	2026-07-01 13:22:43.617631+00	0
+1133	0	2	0	10	0	0	3	2	2026-07-01 13:22:43.62923+00	0
+1134	0	1	0	10	20	1	5	3	2026-07-01 13:22:43.639567+00	0
+1135	0	1	0	10	0	0	6	1	2026-07-01 13:23:43.606975+00	0
+1136	0	2	0	10	0	0	3	2	2026-07-01 13:23:43.61659+00	0
+1137	0	1	0	10	20	1	5	3	2026-07-01 13:23:43.623185+00	0
+1138	0	1	0	10	0	0	6	1	2026-07-01 13:24:43.602498+00	0
+1139	0	2	0	10	0	0	3	2	2026-07-01 13:24:43.611806+00	0
+1140	0	1	0	10	20	1	5	3	2026-07-01 13:24:43.619179+00	0
+1141	0	1	0	10	0	0	6	1	2026-07-01 13:25:43.602953+00	0
+1142	0	2	0	10	0	0	3	2	2026-07-01 13:25:43.613107+00	0
+1143	0	1	0	10	20	1	5	3	2026-07-01 13:25:43.619709+00	0
+1144	0	1	0	10	0	0	6	1	2026-07-01 13:26:43.592802+00	0
+1145	0	2	0	10	0	0	3	2	2026-07-01 13:26:43.604147+00	0
+1146	0	1	0	10	20	1	5	3	2026-07-01 13:26:43.611137+00	0
+1147	0	1	0	10	0	0	6	1	2026-07-01 13:27:43.585914+00	0
+1148	0	2	0	10	0	0	3	2	2026-07-01 13:27:43.593906+00	0
+1149	0	1	0	10	20	1	5	3	2026-07-01 13:27:43.600205+00	0
+1150	0	1	0	10	0	0	6	1	2026-07-01 13:28:43.579192+00	0
+1151	0	2	0	10	0	0	3	2	2026-07-01 13:28:43.588993+00	0
+1152	0	1	0	10	20	1	5	3	2026-07-01 13:28:43.595066+00	0
+1153	0	1	0	10	0	0	6	1	2026-07-01 13:29:43.576229+00	0
+1154	0	2	0	10	0	0	3	2	2026-07-01 13:29:43.586392+00	0
+1155	0	1	0	10	20	1	5	3	2026-07-01 13:29:43.591992+00	0
+1156	0	1	0	10	0	0	6	1	2026-07-01 13:30:43.568262+00	0
+1157	0	2	0	10	0	0	3	2	2026-07-01 13:30:43.584697+00	0
+1158	0	1	0	10	20	1	5	3	2026-07-01 13:30:43.596486+00	0
+1159	0	1	0	10	0	0	6	1	2026-07-01 13:31:43.573559+00	0
+1160	0	2	0	10	0	0	3	2	2026-07-01 13:31:43.585066+00	0
+1161	0	1	0	10	20	1	5	3	2026-07-01 13:31:43.596173+00	0
+1162	0	1	0	10	0	0	6	1	2026-07-01 13:32:43.563033+00	0
+1163	0	2	0	10	0	0	3	2	2026-07-01 13:32:43.574958+00	0
+1164	0	1	0	10	20	1	5	3	2026-07-01 13:32:43.582252+00	0
+1165	0	1	0	10	0	0	6	1	2026-07-01 13:33:43.555502+00	0
+1166	0	2	0	10	0	0	3	2	2026-07-01 13:33:43.564287+00	0
+1167	0	1	0	10	20	1	5	3	2026-07-01 13:33:43.57232+00	0
+1168	0	1	0	10	0	0	6	1	2026-07-01 13:34:43.55097+00	0
+1169	0	2	0	10	0	0	3	2	2026-07-01 13:34:43.559126+00	0
+1170	0	1	0	10	20	1	5	3	2026-07-01 13:34:43.565516+00	0
+1171	0	1	0	10	0	0	6	1	2026-07-01 13:35:43.545314+00	0
+1172	0	2	0	10	0	0	3	2	2026-07-01 13:35:43.551771+00	0
+1173	0	1	0	10	20	1	5	3	2026-07-01 13:35:43.560701+00	0
+1174	0	1	0	10	0	0	6	1	2026-07-01 13:36:43.546388+00	0
+1175	0	2	0	10	0	0	3	2	2026-07-01 13:36:43.556062+00	0
+1176	0	1	0	10	20	1	5	3	2026-07-01 13:36:43.562638+00	0
+1177	0	1	0	10	0	0	6	1	2026-07-01 13:37:43.537584+00	0
+1178	0	2	0	10	0	0	3	2	2026-07-01 13:37:43.546301+00	0
+1179	0	1	0	10	20	1	5	3	2026-07-01 13:37:43.553548+00	0
+1180	0	1	0	10	0	0	6	1	2026-07-01 13:38:43.531438+00	0
+1181	0	2	0	10	0	0	3	2	2026-07-01 13:38:43.539477+00	0
+1182	0	1	0	10	20	1	5	3	2026-07-01 13:38:43.545666+00	0
+1183	0	1	0	10	0	0	6	1	2026-07-01 13:39:43.529927+00	0
+1184	0	2	0	10	0	0	3	2	2026-07-01 13:39:43.538154+00	0
+1185	0	1	0	10	20	1	5	3	2026-07-01 13:39:43.544189+00	0
+1186	0	1	0	10	0	0	6	1	2026-07-01 13:40:43.523074+00	0
+1187	0	2	0	10	0	0	3	2	2026-07-01 13:40:43.530901+00	0
+1188	0	1	0	10	20	1	5	3	2026-07-01 13:40:43.53875+00	0
+1189	0	1	0	10	0	0	6	1	2026-07-01 13:41:43.517985+00	0
+1190	0	2	0	10	0	0	3	2	2026-07-01 13:41:43.526374+00	0
+1191	0	1	0	10	20	1	5	3	2026-07-01 13:41:43.532221+00	0
+1192	0	1	0	10	0	0	6	1	2026-07-01 13:42:43.513647+00	0
+1193	0	2	0	10	0	0	3	2	2026-07-01 13:42:43.522563+00	0
+1194	0	1	0	10	20	1	5	3	2026-07-01 13:42:43.528916+00	0
+1195	0	1	0	10	0	0	6	1	2026-07-01 13:43:43.508071+00	0
+1196	0	2	0	10	0	0	3	2	2026-07-01 13:43:43.518302+00	0
+1197	0	1	0	10	20	1	5	3	2026-07-01 13:43:43.525835+00	0
+1198	0	1	0	10	0	0	6	1	2026-07-01 13:44:43.504653+00	0
+1199	0	2	0	10	0	0	3	2	2026-07-01 13:44:43.512883+00	0
+1200	0	1	0	10	20	1	5	3	2026-07-01 13:44:43.519028+00	0
+1201	0	1	0	10	0	0	6	1	2026-07-01 13:45:43.498755+00	0
+1202	0	2	0	10	0	0	3	2	2026-07-01 13:45:43.506511+00	0
+1203	0	1	0	10	20	1	5	3	2026-07-01 13:45:43.512704+00	0
+1204	0	1	0	10	0	0	6	1	2026-07-01 13:46:43.502864+00	0
+1205	0	2	0	10	0	0	3	2	2026-07-01 13:46:43.517627+00	0
+1206	0	1	0	10	20	1	5	3	2026-07-01 13:46:43.524744+00	0
+1207	0	1	0	10	0	0	6	1	2026-07-01 13:47:43.493322+00	0
+1208	0	2	0	10	0	0	3	2	2026-07-01 13:47:43.504783+00	0
+1209	0	1	0	10	20	1	5	3	2026-07-01 13:47:43.514312+00	0
+1210	0	1	0	10	0	0	6	1	2026-07-01 13:48:43.486788+00	0
+1211	0	2	0	10	0	0	3	2	2026-07-01 13:48:43.492758+00	0
+1212	0	1	0	10	20	1	5	3	2026-07-01 13:48:43.498449+00	0
+1213	0	1	0	10	0	0	6	1	2026-07-01 13:49:43.484457+00	0
+1214	0	2	0	10	0	0	3	2	2026-07-01 13:49:43.493267+00	0
+1215	0	1	0	10	20	1	5	3	2026-07-01 13:49:43.498376+00	0
+1216	0	1	0	10	0	0	6	1	2026-07-01 13:50:43.477485+00	0
+1217	0	2	0	10	0	0	3	2	2026-07-01 13:50:43.487482+00	0
+1218	0	1	0	10	20	1	5	3	2026-07-01 13:50:43.493343+00	0
+1219	0	1	0	10	0	0	6	1	2026-07-01 13:51:43.471857+00	0
+1220	0	2	0	10	0	0	3	2	2026-07-01 13:51:43.479844+00	0
+1221	0	1	0	10	20	1	5	3	2026-07-01 13:51:43.485691+00	0
+1261	0	1	0	10	0	0	6	1	2026-07-01 14:05:43.419068+00	0
+1262	0	2	0	10	0	0	3	2	2026-07-01 14:05:43.429589+00	0
+1263	0	1	0	10	20	1	5	3	2026-07-01 14:05:43.436626+00	0
+1264	0	1	0	10	0	0	6	1	2026-07-01 14:06:43.408081+00	0
+1265	0	2	0	10	0	0	3	2	2026-07-01 14:06:43.415882+00	0
+1266	0	1	0	10	20	1	5	3	2026-07-01 14:06:43.422459+00	0
+1267	0	1	0	10	0	0	6	1	2026-07-01 14:07:43.404828+00	0
+1268	0	2	0	10	0	0	3	2	2026-07-01 14:07:43.416035+00	0
+1269	0	1	0	10	20	1	5	3	2026-07-01 14:07:43.422411+00	0
+1270	0	1	0	10	0	0	6	1	2026-07-01 14:08:43.400477+00	0
+1271	0	2	0	10	0	0	3	2	2026-07-01 14:08:43.412732+00	0
+1272	0	1	0	10	20	1	5	3	2026-07-01 14:08:43.420318+00	0
+1295	0	1	0	10	0	0	6	1	2026-07-03 04:56:04.963696+00	0
+1297	0	2	0	10	0	0	3	2	2026-07-03 04:56:05.108826+00	0
+1298	0	1	0	10	20	1	5	3	2026-07-03 04:56:05.137459+00	0
+1300	0	1	0	52.5	100	6	3	1	2026-07-03 04:57:04.328467+00	50
+1301	0	2	0	10	0	0	3	2	2026-07-03 04:57:04.340665+00	0
+1302	0	1	0	61	140	7	2	3	2026-07-03 04:57:04.351103+00	60
+1303	0	1	0	52.5	100	6	3	1	2026-07-03 04:58:04.325951+00	50
+1304	0	2	0	10	0	0	3	2	2026-07-03 04:58:04.336092+00	0
+1305	0	1	0	61	140	7	2	3	2026-07-03 04:58:04.34289+00	60
+1306	0	1	0	52.5	100	6	3	1	2026-07-03 04:59:04.315098+00	50
+1307	0	2	0	10	0	0	3	2	2026-07-03 04:59:04.32425+00	0
+1308	0	1	0	61	140	7	2	3	2026-07-03 04:59:04.331481+00	60
+1309	0	1	0	52.5	100	6	3	1	2026-07-03 05:00:04.31291+00	50
+1310	0	2	0	10	0	0	3	2	2026-07-03 05:00:04.323369+00	0
+1311	0	1	0	61	140	7	2	3	2026-07-03 05:00:04.332285+00	60
+1312	0	1	0	52.5	100	6	3	1	2026-07-03 05:01:04.307656+00	50
+1313	0	2	0	10	0	0	3	2	2026-07-03 05:01:04.318604+00	0
+1314	0	1	0	61	140	7	2	3	2026-07-03 05:01:04.326626+00	60
+1315	0	1	0	10	0	0	6	1	2026-07-03 05:02:04.303415+00	0
+1316	0	2	0	10	0	0	3	2	2026-07-03 05:02:04.315911+00	0
+1317	0	1	0	10	20	1	5	3	2026-07-03 05:02:04.325089+00	0
+1318	0	1	0	10	0	0	6	1	2026-07-03 05:03:04.302125+00	0
+1319	0	2	0	10	0	0	3	2	2026-07-03 05:03:04.311654+00	0
+1320	0	1	0	10	20	1	5	3	2026-07-03 05:03:04.318984+00	0
+1321	0	1	0	10	0	0	6	1	2026-07-03 05:04:04.293699+00	0
+1322	0	2	0	10	0	0	3	2	2026-07-03 05:04:04.303389+00	0
+1323	0	1	0	10	20	1	5	3	2026-07-03 05:04:04.310483+00	0
+1324	0	1	0	10	0	0	6	1	2026-07-03 05:05:04.294648+00	0
+1325	0	2	0	10	0	0	3	2	2026-07-03 05:05:04.307053+00	0
+1326	0	1	0	10	20	1	5	3	2026-07-03 05:05:04.316792+00	0
+1327	0	1	0	10	0	0	6	1	2026-07-03 05:06:04.291379+00	0
+1328	0	2	0	10	0	0	3	2	2026-07-03 05:06:04.308616+00	0
+1329	0	1	0	10	20	1	5	3	2026-07-03 05:06:04.317851+00	0
+1330	0	1	0	10	0	0	6	1	2026-07-03 05:07:04.286551+00	0
+1331	0	2	0	10	0	0	3	2	2026-07-03 05:07:04.343901+00	0
+1332	0	1	0	10	20	1	5	3	2026-07-03 05:07:04.396918+00	0
+1349	0	2	0	10	0	0	3	2	2026-07-03 05:13:04.268474+00	0
+1350	0	1	0	10	20	1	5	3	2026-07-03 05:13:04.274445+00	0
+1351	0	1	0	10	0	0	6	1	2026-07-03 05:14:04.264837+00	0
+1352	0	2	0	10	0	0	3	2	2026-07-03 05:14:04.278809+00	0
+1353	0	1	0	10	20	1	5	3	2026-07-03 05:14:04.287726+00	0
+1354	0	1	0	10	0	0	6	1	2026-07-03 05:15:04.252243+00	0
+1355	0	2	0	10	0	0	3	2	2026-07-03 05:15:04.263817+00	0
+1356	0	1	0	10	20	1	5	3	2026-07-03 05:15:04.27116+00	0
+1357	0	1	0	10	0	0	6	1	2026-07-03 05:16:04.2469+00	0
+1358	0	2	0	10	0	0	3	2	2026-07-03 05:16:04.256134+00	0
+1359	0	1	0	10	20	1	5	3	2026-07-03 05:16:04.262264+00	0
+1360	0	1	0	10	0	0	6	1	2026-07-03 05:17:04.243281+00	0
+1361	0	2	0	10	0	0	3	2	2026-07-03 05:17:04.252668+00	0
+1362	0	1	0	10	20	1	5	3	2026-07-03 05:17:04.260248+00	0
+1363	0	1	0	10	0	0	6	1	2026-07-03 05:18:04.239634+00	0
+1364	0	2	0	10	0	0	3	2	2026-07-03 05:18:04.246845+00	0
+1365	0	1	0	10	20	1	5	3	2026-07-03 05:18:04.252852+00	0
+1366	0	1	0	10	0	0	6	1	2026-07-03 05:19:04.233247+00	0
+1367	0	2	0	10	0	0	3	2	2026-07-03 05:19:04.242076+00	0
+1368	0	1	0	10	20	1	5	3	2026-07-03 05:19:04.248688+00	0
+1369	0	1	0	10	0	0	6	1	2026-07-03 05:20:04.231452+00	0
+1370	0	2	0	10	0	0	3	2	2026-07-03 05:20:04.24096+00	0
+1371	0	1	0	10	20	1	5	3	2026-07-03 05:20:04.24799+00	0
+1372	0	1	0	10	0	0	6	1	2026-07-03 05:21:04.226958+00	0
+1373	0	2	0	10	0	0	3	2	2026-07-03 05:21:04.235469+00	0
+1374	0	1	0	10	20	1	5	3	2026-07-03 05:21:04.241909+00	0
+1375	0	1	0	10	0	0	6	1	2026-07-03 05:22:04.225387+00	0
+1376	0	2	0	10	0	0	3	2	2026-07-03 05:22:04.235637+00	0
+1377	0	1	0	10	20	1	5	3	2026-07-03 05:22:04.242842+00	0
+1378	0	1	0	10	0	0	6	1	2026-07-03 05:23:04.222649+00	0
+1379	0	2	0	10	0	0	3	2	2026-07-03 05:23:04.231138+00	0
+1380	0	1	0	10	20	1	5	3	2026-07-03 05:23:04.2367+00	0
+1381	0	1	0	10	0	0	6	1	2026-07-03 05:24:04.217432+00	0
+1382	0	2	0	10	0	0	3	2	2026-07-03 05:24:04.228254+00	0
+1383	0	1	0	10	20	1	5	3	2026-07-03 05:24:04.234153+00	0
+1384	0	1	0	10	0	0	6	1	2026-07-03 05:25:04.216154+00	0
+1385	0	2	0	10	0	0	3	2	2026-07-03 05:25:04.222968+00	0
+1386	0	1	0	10	20	1	5	3	2026-07-03 05:25:04.229461+00	0
+1387	0	1	0	10	0	0	6	1	2026-07-03 05:26:04.213943+00	0
+1388	0	2	0	10	0	0	3	2	2026-07-03 05:26:04.222048+00	0
+1389	0	1	0	10	20	1	5	3	2026-07-03 05:26:04.228249+00	0
+1390	0	1	0	10	0	0	6	1	2026-07-03 05:27:04.207562+00	0
+1391	0	2	0	10	0	0	3	2	2026-07-03 05:27:04.214242+00	0
+1392	0	1	0	10	20	1	5	3	2026-07-03 05:27:04.22068+00	0
+1393	0	1	0	10	0	0	6	1	2026-07-03 05:28:04.20424+00	0
+1394	0	2	0	10	0	0	3	2	2026-07-03 05:28:04.213577+00	0
+1395	0	1	0	10	20	1	5	3	2026-07-03 05:28:04.220681+00	0
+1396	0	1	0	10	0	0	6	1	2026-07-03 05:29:04.203462+00	0
+1397	0	2	0	10	0	0	3	2	2026-07-03 05:29:04.213388+00	0
+1398	0	1	0	10	20	1	5	3	2026-07-03 05:29:04.220798+00	0
+1399	0	1	0	10	0	0	6	1	2026-07-03 05:30:04.198725+00	0
+1400	0	2	0	10	0	0	3	2	2026-07-03 05:30:04.210358+00	0
+1401	0	1	0	10	20	1	5	3	2026-07-03 05:30:04.2192+00	0
+1402	0	1	0	10	0	0	6	1	2026-07-03 05:31:04.20115+00	0
+1403	0	2	0	10	0	0	3	2	2026-07-03 05:31:04.212761+00	0
+1404	0	1	0	10	20	1	5	3	2026-07-03 05:31:04.222507+00	0
+1405	0	1	0	10	0	0	6	1	2026-07-03 05:32:04.194163+00	0
+1406	0	2	0	10	0	0	3	2	2026-07-03 05:32:04.20479+00	0
+1407	0	1	0	10	20	1	5	3	2026-07-03 05:32:04.214157+00	0
+1408	0	1	0	10	0	0	6	1	2026-07-03 05:33:04.188101+00	0
+1409	0	2	0	10	0	0	3	2	2026-07-03 05:33:04.198226+00	0
+1410	0	1	0	10	20	1	5	3	2026-07-03 05:33:04.207389+00	0
+1411	0	1	0	10	0	0	6	1	2026-07-03 05:34:04.183644+00	0
+1412	0	2	0	10	0	0	3	2	2026-07-03 05:34:04.192427+00	0
+1413	0	1	0	10	20	1	5	3	2026-07-03 05:34:04.19916+00	0
+1414	0	1	0	10	0	0	6	1	2026-07-03 05:35:04.180043+00	0
+1415	0	2	0	10	0	0	3	2	2026-07-03 05:35:04.188015+00	0
+1416	0	1	0	10	20	1	5	3	2026-07-03 05:35:04.193598+00	0
+1417	0	1	0	10	0	0	6	1	2026-07-03 05:36:04.174794+00	0
+1418	0	2	0	10	0	0	3	2	2026-07-03 05:36:04.184794+00	0
+1419	0	1	0	10	20	1	5	3	2026-07-03 05:36:04.190788+00	0
+1420	0	1	0	10	0	0	6	1	2026-07-03 05:37:04.1714+00	0
+1421	0	2	0	10	0	0	3	2	2026-07-03 05:37:04.180612+00	0
+1422	0	1	0	10	20	1	5	3	2026-07-03 05:37:04.188977+00	0
+1423	0	1	0	10	0	0	6	1	2026-07-03 05:38:04.169177+00	0
+1424	0	2	0	10	0	0	3	2	2026-07-03 05:38:04.178865+00	0
+1425	0	1	0	10	20	1	5	3	2026-07-03 05:38:04.18808+00	0
+1426	0	1	0	10	0	0	6	1	2026-07-03 05:39:04.166691+00	0
+1427	0	2	0	10	0	0	3	2	2026-07-03 05:39:04.177354+00	0
+1428	0	1	0	10	20	1	5	3	2026-07-03 05:39:04.189792+00	0
+1429	0	1	0	10	0	0	6	1	2026-07-03 05:40:04.162761+00	0
+1430	0	2	0	10	0	0	3	2	2026-07-03 05:40:04.172835+00	0
+1431	0	1	0	10	20	1	5	3	2026-07-03 05:40:04.18019+00	0
+1432	0	1	0	10	0	0	6	1	2026-07-03 05:41:04.157305+00	0
+1433	0	2	0	10	0	0	3	2	2026-07-03 05:41:04.166173+00	0
+1434	0	1	0	10	20	1	5	3	2026-07-03 05:41:04.170846+00	0
+1435	0	1	0	10	0	0	6	1	2026-07-03 05:42:04.152117+00	0
+1436	0	2	0	10	0	0	3	2	2026-07-03 05:42:04.161589+00	0
+1437	0	1	0	10	20	1	5	3	2026-07-03 05:42:04.16666+00	0
+1438	0	1	0	10	0	0	6	1	2026-07-03 05:43:04.149151+00	0
+1439	0	2	0	10	0	0	3	2	2026-07-03 05:43:04.158816+00	0
+1440	0	1	0	10	20	1	5	3	2026-07-03 05:43:04.164953+00	0
+1441	0	1	0	10	0	0	6	1	2026-07-03 05:44:04.144837+00	0
+1442	0	2	0	10	0	0	3	2	2026-07-03 05:44:04.153119+00	0
+1443	0	1	0	10	20	1	5	3	2026-07-03 05:44:04.160238+00	0
+1444	0	1	0	10	0	0	6	1	2026-07-03 05:45:04.141904+00	0
+1445	0	2	0	10	0	0	3	2	2026-07-03 05:45:04.150913+00	0
+1446	0	1	0	10	20	1	5	3	2026-07-03 05:45:04.158671+00	0
+1447	0	1	0	10	0	0	6	1	2026-07-03 05:46:04.148094+00	0
+1448	0	2	0	10	0	0	3	2	2026-07-03 05:46:04.158291+00	0
+1449	0	1	0	10	20	1	5	3	2026-07-03 05:46:04.164675+00	0
+1450	0	1	0	10	0	0	6	1	2026-07-03 05:47:04.135353+00	0
+1451	0	2	0	10	0	0	3	2	2026-07-03 05:47:04.143832+00	0
+1452	0	1	0	10	20	1	5	3	2026-07-03 05:47:04.149745+00	0
+1453	0	1	0	10	0	0	6	1	2026-07-03 05:48:04.132553+00	0
+1454	0	2	0	10	0	0	3	2	2026-07-03 05:48:04.140918+00	0
+1455	0	1	0	10	20	1	5	3	2026-07-03 05:48:04.146733+00	0
+1456	0	1	0	10	0	0	6	1	2026-07-03 05:49:04.133336+00	0
+1457	0	2	0	10	0	0	3	2	2026-07-03 05:49:04.142062+00	0
+1458	0	1	0	10	20	1	5	3	2026-07-03 05:49:04.147753+00	0
+1459	0	1	0	10	0	0	6	1	2026-07-03 05:50:04.125915+00	0
+1460	0	2	0	10	0	0	3	2	2026-07-03 05:50:04.14294+00	0
+1461	0	1	0	10	20	1	5	3	2026-07-03 05:50:04.150012+00	0
+1462	0	1	0	10	0	0	6	1	2026-07-03 05:51:04.12094+00	0
+1463	0	2	0	10	0	0	3	2	2026-07-03 05:51:04.129295+00	0
+1464	0	1	0	10	20	1	5	3	2026-07-03 05:51:04.135176+00	0
+1465	0	1	0	10	0	0	6	1	2026-07-03 05:52:04.119112+00	0
+1466	0	2	0	10	0	0	3	2	2026-07-03 05:52:04.127675+00	0
+1467	0	1	0	10	20	1	5	3	2026-07-03 05:52:04.132616+00	0
+1468	0	1	0	10	0	0	6	1	2026-07-03 05:53:04.113238+00	0
+1469	0	2	0	10	0	0	3	2	2026-07-03 05:53:04.122182+00	0
+1470	0	1	0	10	20	1	5	3	2026-07-03 05:53:04.128064+00	0
+1471	0	1	0	10	0	0	6	1	2026-07-03 05:54:04.109455+00	0
+1472	0	2	0	10	0	0	3	2	2026-07-03 05:54:04.117371+00	0
+1473	0	1	0	10	20	1	5	3	2026-07-03 05:54:04.12441+00	0
+1474	0	1	0	10	0	0	6	1	2026-07-03 05:55:04.102588+00	0
+1475	0	2	0	10	0	0	3	2	2026-07-03 05:55:04.111001+00	0
+1476	0	1	0	10	20	1	5	3	2026-07-03 05:55:04.116435+00	0
+1477	0	1	0	10	0	0	6	1	2026-07-03 05:56:04.100704+00	0
+1478	0	2	0	10	0	0	3	2	2026-07-03 05:56:04.108666+00	0
+1479	0	1	0	10	20	1	5	3	2026-07-03 05:56:04.113202+00	0
+1480	0	1	0	10	0	0	6	1	2026-07-03 05:57:04.098701+00	0
+1481	0	2	0	10	0	0	3	2	2026-07-03 05:57:04.106562+00	0
+1482	0	1	0	10	20	1	5	3	2026-07-03 05:57:04.111827+00	0
+1483	0	1	0	10	0	0	6	1	2026-07-03 05:58:04.092353+00	0
+1484	0	2	0	10	0	0	3	2	2026-07-03 05:58:04.105903+00	0
+1485	0	1	0	10	20	1	5	3	2026-07-03 05:58:04.127236+00	0
+1486	0	1	0	80.83333333333333	150	9	1	1	2026-07-03 05:59:04.092304+00	83.33333333333334
+1487	0	2	0	10	0	0	3	2	2026-07-03 05:59:04.12244+00	0
+1488	0	1	0	95	180	9	0	3	2026-07-03 05:59:04.135601+00	100
+1489	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 06:00:04.083055+00	83.33333333333334
+1490	0	2	0	10	0	0	3	2	2026-07-03 06:00:04.091092+00	0
+1491	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 06:00:04.096941+00	100
+1492	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 06:01:04.079564+00	83.33333333333334
+1493	0	2	0	10	0	0	3	2	2026-07-03 06:01:04.089527+00	0
+1494	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 06:01:04.095615+00	100
+1495	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 06:02:04.073485+00	83.33333333333334
+1496	0	2	0	10	0	0	3	2	2026-07-03 06:02:04.081575+00	0
+1497	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 06:02:04.087197+00	100
+1498	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 06:03:04.067261+00	83.33333333333334
+1499	0	2	0	10	0	0	3	2	2026-07-03 06:03:04.07335+00	0
+1500	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 06:03:04.079416+00	100
+1501	1	1	0	25	0	0	5	1	2026-07-03 06:04:04.067844+00	16.666666666666664
+1502	0	2	0	10	0	0	3	2	2026-07-03 06:04:04.08208+00	0
+1503	0	1	0	10	20	1	5	3	2026-07-03 06:04:04.088938+00	0
+1504	0	1	0	10	0	0	6	1	2026-07-03 06:05:04.059596+00	0
+1505	0	2	0	10	0	0	3	2	2026-07-03 06:05:04.067238+00	0
+1506	0	1	0	10	20	1	5	3	2026-07-03 06:05:04.076612+00	0
+1507	0	1	0	10	0	0	6	1	2026-07-03 06:06:04.050863+00	0
+1508	0	2	0	10	0	0	3	2	2026-07-03 06:06:04.060341+00	0
+1509	0	1	0	10	20	1	5	3	2026-07-03 06:06:04.065458+00	0
+1510	0	1	0	10	0	0	6	1	2026-07-03 06:07:04.048713+00	0
+1511	0	2	0	10	0	0	3	2	2026-07-03 06:07:04.056777+00	0
+1512	0	1	0	10	20	1	5	3	2026-07-03 06:07:04.067916+00	0
+1513	0	1	0	10	0	0	6	1	2026-07-03 06:08:04.039852+00	0
+1514	0	2	0	10	0	0	3	2	2026-07-03 06:08:04.05952+00	0
+1515	0	1	0	10	20	1	5	3	2026-07-03 06:08:04.069924+00	0
+1516	0	1	0	10	0	0	6	1	2026-07-03 06:09:04.03411+00	0
+1517	0	2	0	10	0	0	3	2	2026-07-03 06:09:04.042018+00	0
+1518	0	1	0	10	20	1	5	3	2026-07-03 06:09:04.047705+00	0
+1519	0	1	0	10	0	0	6	1	2026-07-03 06:10:04.027868+00	0
+1520	0	2	0	10	0	0	3	2	2026-07-03 06:10:04.035557+00	0
+1521	0	1	0	10	20	1	5	3	2026-07-03 06:10:04.03989+00	0
+1522	0	1	0	10	0	0	6	1	2026-07-03 06:11:04.020607+00	0
+1523	0	2	0	10	0	0	3	2	2026-07-03 06:11:04.03211+00	0
+1524	0	1	0	10	20	1	5	3	2026-07-03 06:11:04.036333+00	0
+1525	0	1	0	10	0	0	6	1	2026-07-03 06:12:04.016438+00	0
+1526	0	2	0	10	0	0	3	2	2026-07-03 06:12:04.021577+00	0
+1527	0	1	0	10	20	1	5	3	2026-07-03 06:12:04.025422+00	0
+1528	0	1	0	10	0	0	6	1	2026-07-03 06:13:04.012996+00	0
+1529	0	2	0	10	0	0	3	2	2026-07-03 06:13:04.021825+00	0
+1530	0	1	0	10	20	1	5	3	2026-07-03 06:13:04.026553+00	0
+1531	0	1	0	10	0	0	6	1	2026-07-03 06:14:04.005389+00	0
+1532	0	2	0	10	0	0	3	2	2026-07-03 06:14:04.012972+00	0
+1533	0	1	0	10	20	1	5	3	2026-07-03 06:14:04.017575+00	0
+1534	0	1	0	10	0	0	6	1	2026-07-03 06:15:04.003519+00	0
+1535	0	2	0	10	0	0	3	2	2026-07-03 06:15:04.012161+00	0
+1536	0	1	0	10	20	1	5	3	2026-07-03 06:15:04.016838+00	0
+1537	0	1	0	10	0	0	6	1	2026-07-03 06:16:03.99659+00	0
+1538	0	2	0	10	0	0	3	2	2026-07-03 06:16:04.002423+00	0
+1539	0	1	0	10	20	1	5	3	2026-07-03 06:16:04.007768+00	0
+1540	0	1	0	10	0	0	6	1	2026-07-03 06:17:03.994732+00	0
+1541	0	2	0	10	0	0	3	2	2026-07-03 06:17:04.003689+00	0
+1542	0	1	0	10	20	1	5	3	2026-07-03 06:17:04.007674+00	0
+1543	0	1	0	10	0	0	6	1	2026-07-03 06:18:04.003375+00	0
+1544	0	2	0	10	0	0	3	2	2026-07-03 06:18:04.012884+00	0
+1545	0	1	0	10	20	1	5	3	2026-07-03 06:18:04.021122+00	0
+1546	0	1	0	10	0	0	6	1	2026-07-03 06:19:03.983601+00	0
+1547	0	2	0	10	0	0	3	2	2026-07-03 06:19:03.991449+00	0
+1548	0	1	0	10	20	1	5	3	2026-07-03 06:19:03.997565+00	0
+1549	0	1	0	10	0	0	6	1	2026-07-03 06:20:03.982263+00	0
+1550	0	2	0	10	0	0	3	2	2026-07-03 06:20:03.990386+00	0
+1551	0	1	0	10	20	1	5	3	2026-07-03 06:20:03.995867+00	0
+1552	0	1	0	10	0	0	6	1	2026-07-03 06:21:03.980312+00	0
+1553	0	2	0	10	0	0	3	2	2026-07-03 06:21:03.989685+00	0
+1554	0	1	0	10	20	1	5	3	2026-07-03 06:21:03.995521+00	0
+1555	0	1	0	10	0	0	6	1	2026-07-03 06:22:03.96988+00	0
+1556	0	2	0	10	0	0	3	2	2026-07-03 06:22:03.978682+00	0
+1557	0	1	0	10	20	1	5	3	2026-07-03 06:22:03.984292+00	0
+1558	0	1	0	10	0	0	6	1	2026-07-03 06:23:03.965534+00	0
+1559	0	2	0	10	0	0	3	2	2026-07-03 06:23:03.972533+00	0
+1560	0	1	0	10	20	1	5	3	2026-07-03 06:23:03.979559+00	0
+1561	0	1	0	10	0	0	6	1	2026-07-03 06:24:03.959098+00	0
+1562	0	2	0	10	0	0	3	2	2026-07-03 06:24:03.966435+00	0
+1563	0	1	0	10	20	1	5	3	2026-07-03 06:24:03.972261+00	0
+1564	0	1	0	10	0	0	6	1	2026-07-03 06:25:03.95504+00	0
+1565	0	2	0	10	0	0	3	2	2026-07-03 06:25:03.962649+00	0
+1566	0	1	0	10	20	1	5	3	2026-07-03 06:25:03.968506+00	0
+1567	0	1	0	10	0	0	6	1	2026-07-03 06:26:03.94808+00	0
+1568	0	2	0	10	0	0	3	2	2026-07-03 06:26:03.956195+00	0
+1569	0	1	0	10	20	1	5	3	2026-07-03 06:26:03.968519+00	0
+1570	0	1	0	10	0	0	6	1	2026-07-03 06:27:03.945012+00	0
+1571	0	2	0	10	0	0	3	2	2026-07-03 06:27:03.956019+00	0
+1572	0	1	0	10	20	1	5	3	2026-07-03 06:27:03.962782+00	0
+1573	0	1	0	10	0	0	6	1	2026-07-03 06:28:03.938063+00	0
+1574	0	2	0	10	0	0	3	2	2026-07-03 06:28:03.945887+00	0
+1575	0	1	0	10	20	1	5	3	2026-07-03 06:28:03.952541+00	0
+1576	0	1	0	10	0	0	6	1	2026-07-03 06:29:03.933701+00	0
+1577	0	2	0	10	0	0	3	2	2026-07-03 06:29:03.941364+00	0
+1578	0	1	0	10	20	1	5	3	2026-07-03 06:29:03.946516+00	0
+1579	0	1	0	10	0	0	6	1	2026-07-03 06:30:03.930104+00	0
+1580	0	2	0	10	0	0	3	2	2026-07-03 06:30:03.935021+00	0
+1581	0	1	0	10	20	1	5	3	2026-07-03 06:30:03.938904+00	0
+1582	0	1	0	10	0	0	6	1	2026-07-03 06:31:03.926629+00	0
+1583	0	2	0	10	0	0	3	2	2026-07-03 06:31:03.934937+00	0
+1584	0	1	0	10	20	1	5	3	2026-07-03 06:31:03.939545+00	0
+1585	0	1	0	10	0	0	6	1	2026-07-03 06:32:03.923002+00	0
+1586	0	2	0	10	0	0	3	2	2026-07-03 06:32:03.928762+00	0
+1587	0	1	0	10	20	1	5	3	2026-07-03 06:32:03.932553+00	0
+1588	0	1	0	10	0	0	6	1	2026-07-03 06:33:03.915846+00	0
+1589	0	2	0	10	0	0	3	2	2026-07-03 06:33:03.923301+00	0
+1590	0	1	0	10	20	1	5	3	2026-07-03 06:33:03.92824+00	0
+1591	0	1	0	10	0	0	6	1	2026-07-03 06:34:03.9126+00	0
+1592	0	2	0	10	0	0	3	2	2026-07-03 06:34:03.919679+00	0
+1593	0	1	0	10	20	1	5	3	2026-07-03 06:34:03.923583+00	0
+1594	0	1	0	10	0	0	6	1	2026-07-03 06:35:03.905372+00	0
+1595	0	2	0	10	0	0	3	2	2026-07-03 06:35:03.912515+00	0
+1596	0	1	0	10	20	1	5	3	2026-07-03 06:35:03.917402+00	0
+1597	0	1	0	10	0	0	6	1	2026-07-03 06:36:03.90357+00	0
+1598	0	2	0	10	0	0	3	2	2026-07-03 06:36:03.911065+00	0
+1599	0	1	0	10	20	1	5	3	2026-07-03 06:36:03.914633+00	0
+1600	0	1	0	10	0	0	6	1	2026-07-03 06:37:03.906366+00	0
+1601	0	2	0	10	0	0	3	2	2026-07-03 06:37:03.91541+00	0
+1602	0	1	0	10	20	1	5	3	2026-07-03 06:37:03.921039+00	0
+1603	0	1	0	10	0	0	6	1	2026-07-03 06:38:03.900885+00	0
+1604	0	2	0	10	0	0	3	2	2026-07-03 06:38:03.909609+00	0
+1605	0	1	0	10	20	1	5	3	2026-07-03 06:38:03.914502+00	0
+1606	0	1	0	10	0	0	6	1	2026-07-03 06:39:03.892234+00	0
+1607	0	2	0	10	0	0	3	2	2026-07-03 06:39:03.900157+00	0
+1608	0	1	0	10	20	1	5	3	2026-07-03 06:39:03.907441+00	0
+1609	0	1	0	10	0	0	6	1	2026-07-03 06:40:03.882891+00	0
+1610	0	2	0	10	0	0	3	2	2026-07-03 06:40:03.89098+00	0
+1611	0	1	0	10	20	1	5	3	2026-07-03 06:40:03.895797+00	0
+1612	0	1	0	10	0	0	6	1	2026-07-03 06:41:03.877375+00	0
+1613	0	2	0	10	0	0	3	2	2026-07-03 06:41:03.884904+00	0
+1614	0	1	0	10	20	1	5	3	2026-07-03 06:41:03.889551+00	0
+1615	0	1	0	10	0	0	6	1	2026-07-03 06:42:03.872496+00	0
+1616	0	2	0	10	0	0	3	2	2026-07-03 06:42:03.879441+00	0
+1617	0	1	0	10	20	1	5	3	2026-07-03 06:42:03.883378+00	0
+1618	0	1	0	10	0	0	6	1	2026-07-03 06:43:03.866576+00	0
+1619	0	2	0	10	0	0	3	2	2026-07-03 06:43:03.872853+00	0
+1620	0	1	0	10	20	1	5	3	2026-07-03 06:43:03.877614+00	0
+1621	0	1	0	10	0	0	6	1	2026-07-03 06:44:03.861949+00	0
+1622	0	2	0	10	0	0	3	2	2026-07-03 06:44:03.867171+00	0
+1623	0	1	0	10	20	1	5	3	2026-07-03 06:44:03.872625+00	0
+1624	0	1	0	10	0	0	6	1	2026-07-03 06:45:03.860438+00	0
+1625	0	2	0	10	0	0	3	2	2026-07-03 06:45:03.865623+00	0
+1626	0	1	0	10	20	1	5	3	2026-07-03 06:45:03.869986+00	0
+1627	0	1	0	10	0	0	6	1	2026-07-03 06:46:03.856378+00	0
+1628	0	2	0	10	0	0	3	2	2026-07-03 06:46:03.863776+00	0
+1629	0	1	0	10	20	1	5	3	2026-07-03 06:46:03.868103+00	0
+1630	0	1	0	10	0	0	6	1	2026-07-03 06:47:03.848501+00	0
+1631	0	2	0	10	0	0	3	2	2026-07-03 06:47:03.855683+00	0
+1632	0	1	0	10	20	1	5	3	2026-07-03 06:47:03.860842+00	0
+1633	0	1	0	10	0	0	6	1	2026-07-03 06:48:03.843161+00	0
+1634	0	2	0	10	0	0	3	2	2026-07-03 06:48:03.849622+00	0
+1635	0	1	0	10	20	1	5	3	2026-07-03 06:48:03.853925+00	0
+1636	0	1	0	10	0	0	6	1	2026-07-03 06:49:03.841678+00	0
+1637	0	2	0	10	0	0	3	2	2026-07-03 06:49:03.850708+00	0
+1638	0	1	0	10	20	1	5	3	2026-07-03 06:49:03.856436+00	0
+1639	0	1	0	10	0	0	6	1	2026-07-03 06:50:03.838082+00	0
+1640	0	2	0	10	0	0	3	2	2026-07-03 06:50:03.845836+00	0
+1641	0	1	0	10	20	1	5	3	2026-07-03 06:50:03.853+00	0
+1642	0	1	0	10	0	0	6	1	2026-07-03 06:51:03.83205+00	0
+1643	0	2	0	10	0	0	3	2	2026-07-03 06:51:03.838735+00	0
+1644	0	1	0	10	20	1	5	3	2026-07-03 06:51:03.842951+00	0
+1645	0	1	0	10	0	0	6	1	2026-07-03 06:52:03.829467+00	0
+1646	0	2	0	10	0	0	3	2	2026-07-03 06:52:03.836205+00	0
+1647	0	1	0	10	20	1	5	3	2026-07-03 06:52:03.840677+00	0
+1648	0	1	0	10	0	0	6	1	2026-07-03 06:53:03.822213+00	0
+1649	0	2	0	10	0	0	3	2	2026-07-03 06:53:03.829686+00	0
+1650	0	1	0	10	20	1	5	3	2026-07-03 06:53:03.834349+00	0
+1651	0	1	0	10	0	0	6	1	2026-07-03 06:54:03.824356+00	0
+1652	0	2	0	10	0	0	3	2	2026-07-03 06:54:03.832641+00	0
+1653	0	1	0	10	20	1	5	3	2026-07-03 06:54:03.837435+00	0
+1654	0	1	0	10	0	0	6	1	2026-07-03 06:55:03.81555+00	0
+1655	0	2	0	10	0	0	3	2	2026-07-03 06:55:03.823226+00	0
+1656	0	1	0	10	20	1	5	3	2026-07-03 06:55:03.828167+00	0
+1657	0	1	0	10	0	0	6	1	2026-07-03 06:56:03.813845+00	0
+1658	0	2	0	10	0	0	3	2	2026-07-03 06:56:03.823176+00	0
+1659	0	1	0	10	20	1	5	3	2026-07-03 06:56:03.828008+00	0
+1660	0	1	0	10	0	0	6	1	2026-07-03 06:57:03.807433+00	0
+1661	0	2	0	10	0	0	3	2	2026-07-03 06:57:03.814672+00	0
+1662	0	1	0	10	20	1	5	3	2026-07-03 06:57:03.818657+00	0
+1663	0	1	0	10	0	0	6	1	2026-07-03 06:58:03.801022+00	0
+1664	0	2	0	10	0	0	3	2	2026-07-03 06:58:03.808321+00	0
+1665	0	1	0	10	20	1	5	3	2026-07-03 06:58:03.813175+00	0
+1666	0	1	0	10	0	0	6	1	2026-07-03 06:59:03.797886+00	0
+1667	0	2	0	10	0	0	3	2	2026-07-03 06:59:03.803372+00	0
+1668	0	1	0	10	20	1	5	3	2026-07-03 06:59:03.807823+00	0
+1669	0	1	0	10	0	0	6	1	2026-07-03 07:00:03.794953+00	0
+1670	0	2	0	10	0	0	3	2	2026-07-03 07:00:03.806661+00	0
+1671	0	1	0	10	20	1	5	3	2026-07-03 07:00:03.811383+00	0
+1672	0	1	0	10	0	0	6	1	2026-07-03 07:01:03.789612+00	0
+1673	0	2	0	10	0	0	3	2	2026-07-03 07:01:03.798176+00	0
+1674	0	1	0	10	20	1	5	3	2026-07-03 07:01:03.803146+00	0
+1675	0	1	0	10	0	0	6	1	2026-07-03 07:02:03.784299+00	0
+1676	0	2	0	10	0	0	3	2	2026-07-03 07:02:03.792255+00	0
+1677	0	1	0	10	20	1	5	3	2026-07-03 07:02:03.797884+00	0
+1678	0	1	0	10	0	0	6	1	2026-07-03 07:03:03.78111+00	0
+1679	0	2	0	10	0	0	3	2	2026-07-03 07:03:03.799121+00	0
+1680	0	1	0	10	20	1	5	3	2026-07-03 07:03:03.8057+00	0
+1681	0	1	0	10	0	0	6	1	2026-07-03 07:04:03.776388+00	0
+1682	0	2	0	10	0	0	3	2	2026-07-03 07:04:03.783358+00	0
+1683	0	1	0	10	20	1	5	3	2026-07-03 07:04:03.787418+00	0
+1684	0	1	0	10	0	0	6	1	2026-07-03 07:05:03.772859+00	0
+1685	0	2	0	10	0	0	3	2	2026-07-03 07:05:03.780605+00	0
+1686	0	1	0	10	20	1	5	3	2026-07-03 07:05:03.784852+00	0
+1687	0	1	0	10	0	0	6	1	2026-07-03 07:06:03.767425+00	0
+1688	0	2	0	10	0	0	3	2	2026-07-03 07:06:03.775908+00	0
+1689	0	1	0	10	20	1	5	3	2026-07-03 07:06:03.782737+00	0
+1690	0	1	0	10	0	0	6	1	2026-07-03 07:07:03.761981+00	0
+1691	0	2	0	10	0	0	3	2	2026-07-03 07:07:03.769927+00	0
+1692	0	1	0	10	20	1	5	3	2026-07-03 07:07:03.778418+00	0
+1693	0	1	0	10	0	0	6	1	2026-07-03 07:08:03.757996+00	0
+1694	0	2	0	10	0	0	3	2	2026-07-03 07:08:03.76665+00	0
+1695	0	1	0	10	20	1	5	3	2026-07-03 07:08:03.771692+00	0
+1696	0	1	0	10	0	0	6	1	2026-07-03 07:09:03.753247+00	0
+1697	0	2	0	10	0	0	3	2	2026-07-03 07:09:03.760767+00	0
+1698	0	1	0	10	20	1	5	3	2026-07-03 07:09:03.765304+00	0
+1699	0	1	0	10	0	0	6	1	2026-07-03 07:10:03.747946+00	0
+1700	0	2	0	10	0	0	3	2	2026-07-03 07:10:03.75472+00	0
+1701	0	1	0	10	20	1	5	3	2026-07-03 07:10:03.75885+00	0
+1702	0	1	0	10	0	0	6	1	2026-07-03 07:11:03.748871+00	0
+1703	0	2	0	10	0	0	3	2	2026-07-03 07:11:03.755727+00	0
+1704	0	1	0	10	20	1	5	3	2026-07-03 07:11:03.761022+00	0
+1705	0	1	0	10	0	0	6	1	2026-07-03 07:12:03.739389+00	0
+1706	0	2	0	10	0	0	3	2	2026-07-03 07:12:03.74996+00	0
+1707	0	1	0	10	20	1	5	3	2026-07-03 07:12:03.756359+00	0
+1708	0	1	0	10	0	0	6	1	2026-07-03 07:13:03.741101+00	0
+1709	0	2	0	10	0	0	3	2	2026-07-03 07:13:03.746075+00	0
+1710	0	1	0	10	20	1	5	3	2026-07-03 07:13:03.75111+00	0
+1711	0	1	0	10	0	0	6	1	2026-07-03 07:14:03.727528+00	0
+1712	0	2	0	10	0	0	3	2	2026-07-03 07:14:03.736287+00	0
+1713	0	1	0	10	20	1	5	3	2026-07-03 07:14:03.740648+00	0
+1714	0	1	0	10	0	0	6	1	2026-07-03 07:15:03.728916+00	0
+1715	0	2	0	10	0	0	3	2	2026-07-03 07:15:03.737093+00	0
+1716	0	1	0	10	20	1	5	3	2026-07-03 07:15:03.742576+00	0
+1717	0	1	0	10	0	0	6	1	2026-07-03 07:16:03.717523+00	0
+1718	0	2	0	10	0	0	3	2	2026-07-03 07:16:03.725368+00	0
+1719	0	1	0	10	20	1	5	3	2026-07-03 07:16:03.730504+00	0
+1720	0	1	0	10	0	0	6	1	2026-07-03 07:17:03.709327+00	0
+1721	0	2	0	10	0	0	3	2	2026-07-03 07:17:03.716472+00	0
+1722	0	1	0	10	20	1	5	3	2026-07-03 07:17:03.721406+00	0
+1723	0	1	0	10	0	0	6	1	2026-07-03 07:18:03.701832+00	0
+1724	0	2	0	10	0	0	3	2	2026-07-03 07:18:03.708718+00	0
+1725	0	1	0	10	20	1	5	3	2026-07-03 07:18:03.712928+00	0
+1726	0	1	0	10	0	0	6	1	2026-07-03 07:19:03.696239+00	0
+1727	0	2	0	10	0	0	3	2	2026-07-03 07:19:03.702879+00	0
+1728	0	1	0	10	20	1	5	3	2026-07-03 07:19:03.706573+00	0
+1729	0	1	0	10	0	0	6	1	2026-07-03 07:20:03.690503+00	0
+1730	0	2	0	10	0	0	3	2	2026-07-03 07:20:03.697429+00	0
+1731	0	1	0	10	20	1	5	3	2026-07-03 07:20:03.701805+00	0
+1732	0	1	0	10	0	0	6	1	2026-07-03 07:21:03.683172+00	0
+1733	0	2	0	10	0	0	3	2	2026-07-03 07:21:03.689928+00	0
+1734	0	1	0	10	20	1	5	3	2026-07-03 07:21:03.693994+00	0
+1735	0	1	0	10	0	0	6	1	2026-07-03 07:22:03.677595+00	0
+1736	0	2	0	10	0	0	3	2	2026-07-03 07:22:03.684974+00	0
+1737	0	1	0	10	20	1	5	3	2026-07-03 07:22:03.692888+00	0
+1738	0	1	0	10	0	0	6	1	2026-07-03 07:23:03.672476+00	0
+1739	0	2	0	10	0	0	3	2	2026-07-03 07:23:03.67946+00	0
+1740	0	1	0	10	20	1	5	3	2026-07-03 07:23:03.683932+00	0
+1741	0	1	0	10	0	0	6	1	2026-07-03 07:24:03.667467+00	0
+1742	0	2	0	10	0	0	3	2	2026-07-03 07:24:03.674173+00	0
+1743	0	1	0	10	20	1	5	3	2026-07-03 07:24:03.677991+00	0
+1744	0	1	0	10	0	0	6	1	2026-07-03 07:25:03.662182+00	0
+1745	0	2	0	10	0	0	3	2	2026-07-03 07:25:03.668999+00	0
+1746	0	1	0	10	20	1	5	3	2026-07-03 07:25:03.672925+00	0
+1747	0	1	0	10	0	0	6	1	2026-07-03 07:26:03.659144+00	0
+1748	0	2	0	10	0	0	3	2	2026-07-03 07:26:03.666787+00	0
+1749	0	1	0	10	20	1	5	3	2026-07-03 07:26:03.670176+00	0
+1750	0	1	0	10	0	0	6	1	2026-07-03 07:27:03.649363+00	0
+1751	0	2	0	10	0	0	3	2	2026-07-03 07:27:03.655984+00	0
+1752	0	1	0	10	20	1	5	3	2026-07-03 07:27:03.660041+00	0
+1753	0	1	0	10	0	0	6	1	2026-07-03 07:28:03.645043+00	0
+1754	0	2	0	10	0	0	3	2	2026-07-03 07:28:03.651382+00	0
+1755	0	1	0	10	20	1	5	3	2026-07-03 07:28:03.672781+00	0
+1756	0	1	0	10	0	0	6	1	2026-07-03 07:29:03.648493+00	0
+1757	0	2	0	10	0	0	3	2	2026-07-03 07:29:03.657504+00	0
+1758	0	1	0	10	20	1	5	3	2026-07-03 07:29:03.662917+00	0
+1759	0	1	0	10	0	0	6	1	2026-07-03 07:30:03.631203+00	0
+1760	0	2	0	10	0	0	3	2	2026-07-03 07:30:03.641201+00	0
+1761	0	1	0	10	20	1	5	3	2026-07-03 07:30:03.64803+00	0
+1762	0	1	0	10	0	0	6	1	2026-07-03 07:31:03.620672+00	0
+1763	0	2	0	10	0	0	3	2	2026-07-03 07:31:03.629247+00	0
+1764	0	1	0	10	20	1	5	3	2026-07-03 07:31:03.636833+00	0
+1765	0	1	0	10	0	0	6	1	2026-07-03 07:32:03.620207+00	0
+1766	0	2	0	10	0	0	3	2	2026-07-03 07:32:03.628623+00	0
+1767	0	1	0	10	20	1	5	3	2026-07-03 07:32:03.633189+00	0
+1768	0	1	0	10	0	0	6	1	2026-07-03 07:33:03.604531+00	0
+1769	0	2	0	10	0	0	3	2	2026-07-03 07:33:03.612991+00	0
+1770	0	1	0	10	20	1	5	3	2026-07-03 07:33:03.618801+00	0
+1771	0	1	0	10	0	0	6	1	2026-07-03 07:34:03.601058+00	0
+1772	0	2	0	10	0	0	3	2	2026-07-03 07:34:03.611364+00	0
+1773	0	1	0	10	20	1	5	3	2026-07-03 07:34:03.618214+00	0
+1774	0	1	0	10	0	0	6	1	2026-07-03 07:35:03.592338+00	0
+1775	0	2	0	10	0	0	3	2	2026-07-03 07:35:03.59884+00	0
+1776	0	1	0	10	20	1	5	3	2026-07-03 07:35:03.602791+00	0
+1777	0	1	0	10	0	0	6	1	2026-07-03 07:36:03.582934+00	0
+1778	0	2	0	10	0	0	3	2	2026-07-03 07:36:03.590904+00	0
+1779	0	1	0	10	20	1	5	3	2026-07-03 07:36:03.595195+00	0
+1780	0	1	0	10	0	0	6	1	2026-07-03 07:37:03.576534+00	0
+1781	0	2	0	10	0	0	3	2	2026-07-03 07:37:03.583567+00	0
+1782	0	1	0	10	20	1	5	3	2026-07-03 07:37:03.58819+00	0
+1783	0	1	0	10	0	0	6	1	2026-07-03 07:38:03.571463+00	0
+1784	0	2	0	10	0	0	3	2	2026-07-03 07:38:03.579808+00	0
+1785	0	1	0	10	20	1	5	3	2026-07-03 07:38:03.584611+00	0
+1786	0	1	0	10	0	0	6	1	2026-07-03 07:39:03.565111+00	0
+1787	0	2	0	10	0	0	3	2	2026-07-03 07:39:03.571674+00	0
+1788	0	1	0	10	20	1	5	3	2026-07-03 07:39:03.576494+00	0
+1789	0	1	0	10	0	0	6	1	2026-07-03 07:40:03.559386+00	0
+1790	0	2	0	10	0	0	3	2	2026-07-03 07:40:03.567314+00	0
+1791	0	1	0	10	20	1	5	3	2026-07-03 07:40:03.571275+00	0
+1792	0	1	0	10	0	0	6	1	2026-07-03 07:41:03.554822+00	0
+1793	0	2	0	10	0	0	3	2	2026-07-03 07:41:03.562974+00	0
+1794	0	1	0	10	20	1	5	3	2026-07-03 07:41:03.566981+00	0
+1795	0	1	0	10	0	0	6	1	2026-07-03 07:42:03.546481+00	0
+1796	0	2	0	10	0	0	3	2	2026-07-03 07:42:03.552888+00	0
+1797	0	1	0	10	20	1	5	3	2026-07-03 07:42:03.556441+00	0
+1798	0	1	0	10	0	0	6	1	2026-07-03 07:43:03.543228+00	0
+1799	0	2	0	10	0	0	3	2	2026-07-03 07:43:03.548387+00	0
+1800	0	1	0	10	20	1	5	3	2026-07-03 07:43:03.554069+00	0
+1801	0	1	0	10	0	0	6	1	2026-07-03 07:44:03.53707+00	0
+1802	0	2	0	10	0	0	3	2	2026-07-03 07:44:03.544333+00	0
+1803	0	1	0	10	20	1	5	3	2026-07-03 07:44:03.548441+00	0
+1804	0	1	0	10	0	0	6	1	2026-07-03 07:45:03.531277+00	0
+1805	0	2	0	10	0	0	3	2	2026-07-03 07:45:03.536939+00	0
+1806	0	1	0	10	20	1	5	3	2026-07-03 07:45:03.541268+00	0
+1807	0	1	0	10	0	0	6	1	2026-07-03 07:46:03.533768+00	0
+1808	0	2	0	10	0	0	3	2	2026-07-03 07:46:03.541063+00	0
+1809	0	1	0	10	20	1	5	3	2026-07-03 07:46:03.547423+00	0
+1810	0	1	0	10	0	0	6	1	2026-07-03 07:47:03.520197+00	0
+1811	0	2	0	10	0	0	3	2	2026-07-03 07:47:03.525181+00	0
+1812	0	1	0	10	20	1	5	3	2026-07-03 07:47:03.530335+00	0
+1813	0	1	0	10	0	0	6	1	2026-07-03 07:48:03.518569+00	0
+1814	0	2	0	10	0	0	3	2	2026-07-03 07:48:03.526073+00	0
+1815	0	1	0	10	20	1	5	3	2026-07-03 07:48:03.530859+00	0
+1816	0	1	0	10	0	0	6	1	2026-07-03 07:49:03.513103+00	0
+1817	0	2	0	10	0	0	3	2	2026-07-03 07:49:03.520392+00	0
+1818	0	1	0	10	20	1	5	3	2026-07-03 07:49:03.524733+00	0
+1819	0	1	0	10	0	0	6	1	2026-07-03 07:50:03.506605+00	0
+1820	0	2	0	10	0	0	3	2	2026-07-03 07:50:03.513636+00	0
+1821	0	1	0	10	20	1	5	3	2026-07-03 07:50:03.51825+00	0
+1822	0	1	0	10	0	0	6	1	2026-07-03 07:51:03.504237+00	0
+1823	0	2	0	10	0	0	3	2	2026-07-03 07:51:03.51141+00	0
+1824	0	1	0	10	20	1	5	3	2026-07-03 07:51:03.516817+00	0
+1825	0	1	0	10	0	0	6	1	2026-07-03 07:52:03.494582+00	0
+1826	0	2	0	10	0	0	3	2	2026-07-03 07:52:03.502249+00	0
+1827	0	1	0	10	20	1	5	3	2026-07-03 07:52:03.506785+00	0
+1828	0	1	0	10	0	0	6	1	2026-07-03 07:53:03.492189+00	0
+1829	0	2	0	10	0	0	3	2	2026-07-03 07:53:03.499738+00	0
+1830	0	1	0	10	20	1	5	3	2026-07-03 07:53:03.50438+00	0
+1831	0	1	0	10	0	0	6	1	2026-07-03 07:54:03.483229+00	0
+1832	0	2	0	10	0	0	3	2	2026-07-03 07:54:03.4909+00	0
+1833	0	1	0	10	20	1	5	3	2026-07-03 07:54:03.495588+00	0
+1834	0	1	0	10	0	0	6	1	2026-07-03 07:55:03.479867+00	0
+1835	0	2	0	10	0	0	3	2	2026-07-03 07:55:03.486613+00	0
+1836	0	1	0	10	20	1	5	3	2026-07-03 07:55:03.491133+00	0
+1837	0	1	0	10	0	0	6	1	2026-07-03 07:56:03.472982+00	0
+1838	0	2	0	10	0	0	3	2	2026-07-03 07:56:03.479762+00	0
+1839	0	1	0	10	20	1	5	3	2026-07-03 07:56:03.484018+00	0
+1840	0	1	0	10	0	0	6	1	2026-07-03 07:57:03.467743+00	0
+1841	0	2	0	10	0	0	3	2	2026-07-03 07:57:03.475294+00	0
+1842	0	1	0	10	20	1	5	3	2026-07-03 07:57:03.480536+00	0
+1843	0	1	0	10	0	0	6	1	2026-07-03 07:58:03.462747+00	0
+1844	0	2	0	10	0	0	3	2	2026-07-03 07:58:03.470103+00	0
+1845	0	1	0	10	20	1	5	3	2026-07-03 07:58:03.474648+00	0
+1846	0	1	0	10	0	0	6	1	2026-07-03 07:59:03.457842+00	0
+1847	0	2	0	10	0	0	3	2	2026-07-03 07:59:03.465703+00	0
+1848	0	1	0	10	20	1	5	3	2026-07-03 07:59:03.470897+00	0
+1849	0	1	0	10	0	0	6	1	2026-07-03 08:00:03.455997+00	0
+1850	0	2	0	10	0	0	3	2	2026-07-03 08:00:03.463701+00	0
+1851	0	1	0	10	20	1	5	3	2026-07-03 08:00:03.4702+00	0
+1852	0	1	0	10	0	0	6	1	2026-07-03 08:01:03.448976+00	0
+1853	0	2	0	10	0	0	3	2	2026-07-03 08:01:03.456916+00	0
+1854	0	1	0	10	20	1	5	3	2026-07-03 08:01:03.460959+00	0
+1855	0	1	0	10	0	0	6	1	2026-07-03 08:02:03.444664+00	0
+1856	0	2	0	10	0	0	3	2	2026-07-03 08:02:03.450632+00	0
+1857	0	1	0	10	20	1	5	3	2026-07-03 08:02:03.454074+00	0
+1858	0	1	0	10	0	0	6	1	2026-07-03 08:03:03.439752+00	0
+1859	0	2	0	10	0	0	3	2	2026-07-03 08:03:03.445929+00	0
+1860	0	1	0	10	20	1	5	3	2026-07-03 08:03:03.451054+00	0
+1861	0	1	0	10	0	0	6	1	2026-07-03 08:04:03.434006+00	0
+1862	0	2	0	10	0	0	3	2	2026-07-03 08:04:03.440859+00	0
+1863	0	1	0	10	20	1	5	3	2026-07-03 08:04:03.45089+00	0
+1864	0	1	0	10	0	0	6	1	2026-07-03 08:05:03.430449+00	0
+1865	0	2	0	10	0	0	3	2	2026-07-03 08:05:03.437916+00	0
+1866	0	1	0	10	20	1	5	3	2026-07-03 08:05:03.443895+00	0
+1867	0	1	0	10	0	0	6	1	2026-07-03 08:06:03.431896+00	0
+1868	0	2	0	10	0	0	3	2	2026-07-03 08:06:03.438604+00	0
+1869	0	1	0	10	20	1	5	3	2026-07-03 08:06:03.442856+00	0
+1870	0	1	0	10	0	0	6	1	2026-07-03 08:07:03.423969+00	0
+1871	0	2	0	10	0	0	3	2	2026-07-03 08:07:03.429063+00	0
+1872	0	1	0	10	20	1	5	3	2026-07-03 08:07:03.433558+00	0
+1873	0	1	0	10	0	0	6	1	2026-07-03 08:08:03.422725+00	0
+1874	0	2	0	10	0	0	3	2	2026-07-03 08:08:03.430766+00	0
+1875	0	1	0	10	20	1	5	3	2026-07-03 08:08:03.435796+00	0
+1876	0	1	0	10	0	0	6	1	2026-07-03 08:09:03.413554+00	0
+1877	0	2	0	10	0	0	3	2	2026-07-03 08:09:03.42035+00	0
+1878	0	1	0	10	20	1	5	3	2026-07-03 08:09:03.423973+00	0
+1879	0	1	0	10	0	0	6	1	2026-07-03 08:10:03.409651+00	0
+1880	0	2	0	10	0	0	3	2	2026-07-03 08:10:03.416253+00	0
+1881	0	1	0	10	20	1	5	3	2026-07-03 08:10:03.420654+00	0
+1882	0	1	0	10	0	0	6	1	2026-07-03 08:11:03.410155+00	0
+1883	0	2	0	10	0	0	3	2	2026-07-03 08:11:03.419119+00	0
+1884	0	1	0	10	20	1	5	3	2026-07-03 08:11:03.42414+00	0
+1885	0	1	0	10	0	0	6	1	2026-07-03 08:12:03.404405+00	0
+1886	0	2	0	10	0	0	3	2	2026-07-03 08:12:03.411894+00	0
+1887	0	1	0	10	20	1	5	3	2026-07-03 08:12:03.41687+00	0
+1888	0	1	0	10	0	0	6	1	2026-07-03 08:13:03.396606+00	0
+1889	0	2	0	10	0	0	3	2	2026-07-03 08:13:03.404103+00	0
+1890	0	1	0	10	20	1	5	3	2026-07-03 08:13:03.408957+00	0
+1891	0	1	0	10	0	0	6	1	2026-07-03 08:14:03.392382+00	0
+1892	0	2	0	10	0	0	3	2	2026-07-03 08:14:03.399424+00	0
+1893	0	1	0	10	20	1	5	3	2026-07-03 08:14:03.403381+00	0
+1894	0	1	0	10	0	0	6	1	2026-07-03 08:15:03.392194+00	0
+1895	0	2	0	10	0	0	3	2	2026-07-03 08:15:03.399513+00	0
+1896	0	1	0	10	20	1	5	3	2026-07-03 08:15:03.403657+00	0
+1897	0	1	0	10	0	0	6	1	2026-07-03 08:16:03.381075+00	0
+1898	0	2	0	10	0	0	3	2	2026-07-03 08:16:03.387394+00	0
+1899	0	1	0	10	20	1	5	3	2026-07-03 08:16:03.391339+00	0
+1900	0	1	0	10	0	0	6	1	2026-07-03 08:17:03.378778+00	0
+1901	0	2	0	10	0	0	3	2	2026-07-03 08:17:03.385627+00	0
+1902	0	1	0	10	20	1	5	3	2026-07-03 08:17:03.389456+00	0
+1903	0	1	0	10	0	0	6	1	2026-07-03 08:18:03.374049+00	0
+1904	0	2	0	10	0	0	3	2	2026-07-03 08:18:03.379461+00	0
+1905	0	1	0	10	20	1	5	3	2026-07-03 08:18:03.383117+00	0
+1906	0	1	0	10	0	0	6	1	2026-07-03 08:19:03.369924+00	0
+1907	0	2	0	10	0	0	3	2	2026-07-03 08:19:03.376494+00	0
+1908	0	1	0	10	20	1	5	3	2026-07-03 08:19:03.380883+00	0
+1909	0	1	0	10	0	0	6	1	2026-07-03 08:20:03.367354+00	0
+1910	0	2	0	10	0	0	3	2	2026-07-03 08:20:03.374306+00	0
+1911	0	1	0	10	20	1	5	3	2026-07-03 08:20:03.378341+00	0
+1912	0	1	0	10	0	0	6	1	2026-07-03 08:21:03.358205+00	0
+1913	0	2	0	10	0	0	3	2	2026-07-03 08:21:03.363503+00	0
+1914	0	1	0	10	20	1	5	3	2026-07-03 08:21:03.367579+00	0
+1915	0	1	0	10	0	0	6	1	2026-07-03 08:22:03.354036+00	0
+1916	0	2	0	10	0	0	3	2	2026-07-03 08:22:03.361184+00	0
+1917	0	1	0	10	20	1	5	3	2026-07-03 08:22:03.365517+00	0
+1918	0	1	0	10	0	0	6	1	2026-07-03 08:23:03.347095+00	0
+1919	0	2	0	10	0	0	3	2	2026-07-03 08:23:03.354638+00	0
+1920	0	1	0	10	20	1	5	3	2026-07-03 08:23:03.358462+00	0
+1921	0	1	0	10	0	0	6	1	2026-07-03 08:24:03.33964+00	0
+1922	0	2	0	10	0	0	3	2	2026-07-03 08:24:03.349293+00	0
+1923	0	1	0	10	20	1	5	3	2026-07-03 08:24:03.355226+00	0
+1924	0	1	0	10	0	0	6	1	2026-07-03 08:25:03.341061+00	0
+1925	0	2	0	10	0	0	3	2	2026-07-03 08:25:03.349402+00	0
+1926	0	1	0	10	20	1	5	3	2026-07-03 08:25:03.35381+00	0
+1927	0	1	0	10	0	0	6	1	2026-07-03 08:26:03.336107+00	0
+1928	0	2	0	10	0	0	3	2	2026-07-03 08:26:03.344881+00	0
+1929	0	1	0	10	20	1	5	3	2026-07-03 08:26:03.350246+00	0
+1930	0	1	0	38.333333333333336	50	3	4	1	2026-07-03 08:27:03.327175+00	33.33333333333333
+1931	0	2	0	10	0	0	3	2	2026-07-03 08:27:03.334882+00	0
+1932	1	1	0	79	100	5	1	3	2026-07-03 08:27:03.341702+00	80
+1933	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 08:28:03.327393+00	83.33333333333334
+1934	0	2	0	10	0	0	3	2	2026-07-03 08:28:03.334052+00	0
+1935	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 08:28:03.339637+00	100
+1936	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 08:29:03.318339+00	83.33333333333334
+1937	0	2	0	10	0	0	3	2	2026-07-03 08:29:03.325378+00	0
+1938	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 08:29:03.329652+00	100
+1939	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 08:30:03.312985+00	83.33333333333334
+1940	0	2	0	10	0	0	3	2	2026-07-03 08:30:03.321556+00	0
+1941	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 08:30:03.326668+00	100
+1942	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 08:31:03.308028+00	83.33333333333334
+1943	0	2	0	10	0	0	3	2	2026-07-03 08:31:03.314471+00	0
+1944	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 08:31:03.319877+00	100
+1945	0	1	0	52.5	100	6	3	1	2026-07-03 08:32:03.308443+00	50
+1946	0	2	0	10	0	0	3	2	2026-07-03 08:32:03.317856+00	0
+1947	1	1	0	62	100	5	2	3	2026-07-03 08:32:03.327255+00	60
+1948	0	1	0	38.333333333333336	33.33333333333333	2	4	1	2026-07-03 08:33:03.300761+00	33.33333333333333
+1949	0	2	0	10	0	0	3	2	2026-07-03 08:33:03.305782+00	0
+1950	0	1	0	44	60	3	3	3	2026-07-03 08:33:03.310065+00	40
+1951	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 08:34:03.294698+00	83.33333333333334
+1952	0	2	0	10	0	0	3	2	2026-07-03 08:34:03.30058+00	0
+1953	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 08:34:03.305084+00	100
+1954	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 08:35:03.291519+00	83.33333333333334
+1955	0	2	0	10	0	0	3	2	2026-07-03 08:35:03.296342+00	0
+1956	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 08:35:03.301924+00	100
+1957	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 08:36:03.286114+00	83.33333333333334
+1958	0	2	0	10	0	0	3	2	2026-07-03 08:36:03.290808+00	0
+1959	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 08:36:03.294921+00	100
+1960	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 08:37:03.290335+00	83.33333333333334
+1961	0	2	0	10	0	0	3	2	2026-07-03 08:37:03.305835+00	0
+1962	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 08:37:03.31807+00	100
+1963	0	1	0	52.5	100	6	3	1	2026-07-03 08:38:03.27995+00	50
+1964	0	2	0	10	0	0	3	2	2026-07-03 08:38:03.285938+00	0
+1965	1	1	0	79	140	7	1	3	2026-07-03 08:38:03.293075+00	80
+1966	0	1	0	10	0	0	6	1	2026-07-03 08:39:03.277061+00	0
+1967	0	2	0	10	0	0	3	2	2026-07-03 08:39:03.282822+00	0
+1968	0	1	0	10	20	1	5	3	2026-07-03 08:39:03.288837+00	0
+1969	0	1	0	10	0	0	6	1	2026-07-03 08:40:03.270664+00	0
+1970	0	2	0	10	0	0	3	2	2026-07-03 08:40:03.275628+00	0
+1971	0	1	0	10	20	1	5	3	2026-07-03 08:40:03.279097+00	0
+1972	0	1	0	10	0	0	6	1	2026-07-03 08:41:03.266859+00	0
+1973	0	2	0	10	0	0	3	2	2026-07-03 08:41:03.274338+00	0
+1974	0	1	0	10	20	1	5	3	2026-07-03 08:41:03.278811+00	0
+1975	0	1	0	10	0	0	6	1	2026-07-03 08:42:03.260669+00	0
+1976	0	2	0	10	0	0	3	2	2026-07-03 08:42:03.267084+00	0
+1977	0	1	0	10	20	1	5	3	2026-07-03 08:42:03.271207+00	0
+1978	0	1	0	10	0	0	6	1	2026-07-03 08:43:03.257965+00	0
+1979	0	2	0	10	0	0	3	2	2026-07-03 08:43:03.262519+00	0
+1980	0	1	0	10	20	1	5	3	2026-07-03 08:43:03.267625+00	0
+1981	0	1	0	10	0	0	6	1	2026-07-03 08:44:03.255168+00	0
+1982	0	2	0	10	0	0	3	2	2026-07-03 08:44:03.260141+00	0
+1983	0	1	0	10	20	1	5	3	2026-07-03 08:44:03.265456+00	0
+1984	0	1	0	10	0	0	6	1	2026-07-03 08:45:03.249007+00	0
+1985	0	2	0	10	0	0	3	2	2026-07-03 08:45:03.2541+00	0
+1986	0	1	0	10	20	1	5	3	2026-07-03 08:45:03.258777+00	0
+1987	0	1	0	10	0	0	6	1	2026-07-03 08:46:03.244814+00	0
+1988	0	2	0	10	0	0	3	2	2026-07-03 08:46:03.251748+00	0
+1989	0	1	0	10	20	1	5	3	2026-07-03 08:46:03.25649+00	0
+1990	0	1	0	10	0	0	6	1	2026-07-03 08:47:03.241037+00	0
+1991	0	2	0	10	0	0	3	2	2026-07-03 08:47:03.246476+00	0
+1992	0	1	0	10	20	1	5	3	2026-07-03 08:47:03.250227+00	0
+1993	0	1	0	10	0	0	6	1	2026-07-03 08:48:03.235748+00	0
+1994	0	2	0	10	0	0	3	2	2026-07-03 08:48:03.240212+00	0
+1995	0	1	0	10	20	1	5	3	2026-07-03 08:48:03.243847+00	0
+1996	0	1	0	10	0	0	6	1	2026-07-03 08:49:03.249965+00	0
+1997	0	2	0	10	0	0	3	2	2026-07-03 08:49:03.257682+00	0
+1998	0	1	0	10	20	1	5	3	2026-07-03 08:49:03.262333+00	0
+1999	0	1	0	10	0	0	6	1	2026-07-03 08:50:03.231857+00	0
+2000	0	2	0	10	0	0	3	2	2026-07-03 08:50:03.2386+00	0
+2001	0	1	0	10	20	1	5	3	2026-07-03 08:50:03.244657+00	0
+2002	0	1	0	10	0	0	6	1	2026-07-03 08:51:03.224672+00	0
+2003	0	2	0	10	0	0	3	2	2026-07-03 08:51:03.231085+00	0
+2004	0	1	0	10	20	1	5	3	2026-07-03 08:51:03.235571+00	0
+2005	0	1	0	10	0	0	6	1	2026-07-03 08:52:03.220505+00	0
+2006	0	2	0	10	0	0	3	2	2026-07-03 08:52:03.225319+00	0
+2007	0	1	0	10	20	1	5	3	2026-07-03 08:52:03.229335+00	0
+2008	0	1	0	10	0	0	6	1	2026-07-03 08:53:03.216353+00	0
+2009	0	2	0	10	0	0	3	2	2026-07-03 08:53:03.221465+00	0
+2010	0	1	0	10	20	1	5	3	2026-07-03 08:53:03.225446+00	0
+2011	0	1	0	10	0	0	6	1	2026-07-03 08:54:03.211189+00	0
+2012	0	2	0	10	0	0	3	2	2026-07-03 08:54:03.217307+00	0
+2013	0	1	0	10	20	1	5	3	2026-07-03 08:54:03.22112+00	0
+2014	0	1	0	10	0	0	6	1	2026-07-03 08:55:03.205466+00	0
+2015	0	2	0	10	0	0	3	2	2026-07-03 08:55:03.213295+00	0
+2016	0	1	0	10	20	1	5	3	2026-07-03 08:55:03.217791+00	0
+2017	0	1	0	10	0	0	6	1	2026-07-03 08:56:03.200485+00	0
+2018	0	2	0	10	0	0	3	2	2026-07-03 08:56:03.207283+00	0
+2019	0	1	0	10	20	1	5	3	2026-07-03 08:56:03.21276+00	0
+2020	0	1	0	10	0	0	6	1	2026-07-03 08:57:03.200555+00	0
+2021	0	2	0	10	0	0	3	2	2026-07-03 08:57:03.207517+00	0
+2022	0	1	0	10	20	1	5	3	2026-07-03 08:57:03.213436+00	0
+2023	0	1	0	10	0	0	6	1	2026-07-03 08:58:03.198265+00	0
+2024	0	2	0	10	0	0	3	2	2026-07-03 08:58:03.202882+00	0
+2025	0	1	0	10	20	1	5	3	2026-07-03 08:58:03.206194+00	0
+2026	0	1	0	10	0	0	6	1	2026-07-03 08:59:03.193467+00	0
+2027	0	2	0	10	0	0	3	2	2026-07-03 08:59:03.199695+00	0
+2028	0	1	0	10	20	1	5	3	2026-07-03 08:59:03.206223+00	0
+2029	0	1	0	10	0	0	6	1	2026-07-03 09:00:03.18963+00	0
+2030	0	2	0	10	0	0	3	2	2026-07-03 09:00:03.193803+00	0
+2031	0	1	0	10	20	1	5	3	2026-07-03 09:00:03.197923+00	0
+2032	0	1	0	10	0	0	6	1	2026-07-03 09:01:03.18861+00	0
+2033	0	2	0	10	0	0	3	2	2026-07-03 09:01:03.193586+00	0
+2034	0	1	0	10	20	1	5	3	2026-07-03 09:01:03.198293+00	0
+2035	0	1	0	10	0	0	6	1	2026-07-03 09:02:03.191001+00	0
+2036	0	2	0	10	0	0	3	2	2026-07-03 09:02:03.197403+00	0
+2037	0	1	0	10	20	1	5	3	2026-07-03 09:02:03.201461+00	0
+2038	0	1	0	10	0	0	6	1	2026-07-03 09:03:03.183503+00	0
+2039	0	2	0	10	0	0	3	2	2026-07-03 09:03:03.189657+00	0
+2040	0	1	0	10	20	1	5	3	2026-07-03 09:03:03.194441+00	0
+2041	0	1	0	10	0	0	6	1	2026-07-03 09:04:03.179771+00	0
+2042	0	2	0	10	0	0	3	2	2026-07-03 09:04:03.185843+00	0
+2043	0	1	0	10	20	1	5	3	2026-07-03 09:04:03.1912+00	0
+2044	0	1	0	10	0	0	6	1	2026-07-03 09:05:03.176985+00	0
+2045	0	2	0	10	0	0	3	2	2026-07-03 09:05:03.183871+00	0
+2046	0	1	0	10	20	1	5	3	2026-07-03 09:05:03.188617+00	0
+2047	0	1	0	10	0	0	6	1	2026-07-03 09:06:03.173341+00	0
+2048	0	2	0	10	0	0	3	2	2026-07-03 09:06:03.177774+00	0
+2049	0	1	0	10	20	1	5	3	2026-07-03 09:06:03.183581+00	0
+2050	0	1	0	10	0	0	6	1	2026-07-03 09:07:03.168935+00	0
+2051	0	2	0	10	0	0	3	2	2026-07-03 09:07:03.1741+00	0
+2052	0	1	0	10	20	1	5	3	2026-07-03 09:07:03.178002+00	0
+2053	0	1	0	10	0	0	6	1	2026-07-03 09:08:03.173008+00	0
+2054	0	2	0	10	0	0	3	2	2026-07-03 09:08:03.180028+00	0
+2055	0	1	0	10	20	1	5	3	2026-07-03 09:08:03.184909+00	0
+2056	0	1	0	10	0	0	6	1	2026-07-03 09:09:03.162623+00	0
+2057	0	2	0	10	0	0	3	2	2026-07-03 09:09:03.169846+00	0
+2058	0	1	0	10	20	1	5	3	2026-07-03 09:09:03.176795+00	0
+2059	0	1	0	10	0	0	6	1	2026-07-03 09:10:03.161153+00	0
+2060	0	2	0	10	0	0	3	2	2026-07-03 09:10:03.16733+00	0
+2061	0	1	0	10	20	1	5	3	2026-07-03 09:10:03.172295+00	0
+2062	0	1	0	10	0	0	6	1	2026-07-03 09:11:03.153608+00	0
+2063	0	2	0	10	0	0	3	2	2026-07-03 09:11:03.158954+00	0
+2064	0	1	0	10	20	1	5	3	2026-07-03 09:11:03.163429+00	0
+2065	0	1	0	10	0	0	6	1	2026-07-03 09:12:03.150506+00	0
+2066	0	2	0	10	0	0	3	2	2026-07-03 09:12:03.154081+00	0
+2067	0	1	0	10	20	1	5	3	2026-07-03 09:12:03.157417+00	0
+2068	0	1	0	10	0	0	6	1	2026-07-03 09:13:03.147918+00	0
+2069	0	2	0	10	0	0	3	2	2026-07-03 09:13:03.153353+00	0
+2070	0	1	0	10	20	1	5	3	2026-07-03 09:13:03.158283+00	0
+2071	0	1	0	10	0	0	6	1	2026-07-03 09:14:03.141836+00	0
+2072	0	2	0	10	0	0	3	2	2026-07-03 09:14:03.145979+00	0
+2073	0	1	0	10	20	1	5	3	2026-07-03 09:14:03.149535+00	0
+2074	0	1	0	10	0	0	6	1	2026-07-03 09:15:03.134694+00	0
+2075	0	2	0	10	0	0	3	2	2026-07-03 09:15:03.139404+00	0
+2076	0	1	0	10	20	1	5	3	2026-07-03 09:15:03.143957+00	0
+2077	0	1	0	10	0	0	6	1	2026-07-03 09:16:03.132721+00	0
+2078	0	2	0	10	0	0	3	2	2026-07-03 09:16:03.136971+00	0
+2079	0	1	0	10	20	1	5	3	2026-07-03 09:16:03.140567+00	0
+2080	0	1	0	10	0	0	6	1	2026-07-03 09:17:03.130077+00	0
+2081	0	2	0	10	0	0	3	2	2026-07-03 09:17:03.134168+00	0
+2082	0	1	0	10	20	1	5	3	2026-07-03 09:17:03.139121+00	0
+2083	0	1	0	10	0	0	6	1	2026-07-03 09:18:03.123915+00	0
+2084	0	2	0	10	0	0	3	2	2026-07-03 09:18:03.129715+00	0
+2085	0	1	0	10	20	1	5	3	2026-07-03 09:18:03.135916+00	0
+2086	0	1	0	10	0	0	6	1	2026-07-03 09:19:03.128589+00	0
+2087	0	2	0	10	0	0	3	2	2026-07-03 09:19:03.134288+00	0
+2088	0	1	0	10	20	1	5	3	2026-07-03 09:19:03.140002+00	0
+2089	0	1	0	10	0	0	6	1	2026-07-03 09:20:03.117316+00	0
+2090	0	2	0	10	0	0	3	2	2026-07-03 09:20:03.123361+00	0
+2091	0	1	0	10	20	1	5	3	2026-07-03 09:20:03.128242+00	0
+2092	0	1	0	10	0	0	6	1	2026-07-03 09:21:03.113626+00	0
+2093	0	2	0	10	0	0	3	2	2026-07-03 09:21:03.119213+00	0
+2094	0	1	0	10	20	1	5	3	2026-07-03 09:21:03.125469+00	0
+2095	0	1	0	10	0	0	6	1	2026-07-03 09:22:03.109164+00	0
+2096	0	2	0	10	0	0	3	2	2026-07-03 09:22:03.113654+00	0
+2097	0	1	0	10	20	1	5	3	2026-07-03 09:22:03.118236+00	0
+2098	0	1	0	10	0	0	6	1	2026-07-03 09:23:03.105077+00	0
+2099	0	2	0	10	0	0	3	2	2026-07-03 09:23:03.109833+00	0
+2100	0	1	0	10	20	1	5	3	2026-07-03 09:23:03.11422+00	0
+2101	0	1	0	10	0	0	6	1	2026-07-03 09:24:03.10116+00	0
+2102	0	2	0	10	0	0	3	2	2026-07-03 09:24:03.106757+00	0
+2103	0	1	0	10	20	1	5	3	2026-07-03 09:24:03.111539+00	0
+2104	0	1	0	10	0	0	6	1	2026-07-03 09:25:03.095399+00	0
+2105	0	2	0	10	0	0	3	2	2026-07-03 09:25:03.099925+00	0
+2106	0	1	0	10	20	1	5	3	2026-07-03 09:25:03.10429+00	0
+2107	0	1	0	10	0	0	6	1	2026-07-03 09:26:03.099092+00	0
+2108	0	2	0	10	0	0	3	2	2026-07-03 09:26:03.106317+00	0
+2109	0	1	0	10	20	1	5	3	2026-07-03 09:26:03.1118+00	0
+2110	0	1	0	10	0	0	6	1	2026-07-03 09:27:03.089925+00	0
+2111	0	2	0	10	0	0	3	2	2026-07-03 09:27:03.095811+00	0
+2112	0	1	0	10	20	1	5	3	2026-07-03 09:27:03.101553+00	0
+2113	0	1	0	10	0	0	6	1	2026-07-03 09:28:03.087697+00	0
+2114	0	2	0	10	0	0	3	2	2026-07-03 09:28:03.092736+00	0
+2115	0	1	0	10	20	1	5	3	2026-07-03 09:28:03.097516+00	0
+2116	0	1	0	10	0	0	6	1	2026-07-03 09:29:03.081192+00	0
+2117	0	2	0	10	0	0	3	2	2026-07-03 09:29:03.086698+00	0
+2118	0	1	0	10	20	1	5	3	2026-07-03 09:29:03.091349+00	0
+2119	0	1	0	10	0	0	6	1	2026-07-03 09:30:03.077675+00	0
+2120	0	2	0	10	0	0	3	2	2026-07-03 09:30:03.082222+00	0
+2121	0	1	0	10	20	1	5	3	2026-07-03 09:30:03.086032+00	0
+2122	0	1	0	10	0	0	6	1	2026-07-03 09:31:03.073023+00	0
+2123	0	2	0	10	0	0	3	2	2026-07-03 09:31:03.078285+00	0
+2124	0	1	0	10	20	1	5	3	2026-07-03 09:31:03.082873+00	0
+2125	0	1	0	10	0	0	6	1	2026-07-03 09:32:03.067571+00	0
+2126	0	2	0	10	0	0	3	2	2026-07-03 09:32:03.071492+00	0
+2127	0	1	0	10	20	1	5	3	2026-07-03 09:32:03.075305+00	0
+2128	0	1	0	10	0	0	6	1	2026-07-03 09:33:03.062788+00	0
+2129	0	2	0	10	0	0	3	2	2026-07-03 09:33:03.067083+00	0
+2130	0	1	0	10	20	1	5	3	2026-07-03 09:33:03.070556+00	0
+2131	0	1	0	10	0	0	6	1	2026-07-03 09:34:03.05994+00	0
+2132	0	2	0	10	0	0	3	2	2026-07-03 09:34:03.065834+00	0
+2133	0	1	0	10	20	1	5	3	2026-07-03 09:34:03.071526+00	0
+2134	0	1	0	10	0	0	6	1	2026-07-03 09:35:03.055569+00	0
+2135	0	2	0	10	0	0	3	2	2026-07-03 09:35:03.059966+00	0
+2136	0	1	0	10	20	1	5	3	2026-07-03 09:35:03.06379+00	0
+2137	0	1	0	10	0	0	6	1	2026-07-03 09:36:03.05045+00	0
+2138	0	2	0	10	0	0	3	2	2026-07-03 09:36:03.055045+00	0
+2139	0	1	0	10	20	1	5	3	2026-07-03 09:36:03.059043+00	0
+2140	0	1	0	10	0	0	6	1	2026-07-03 09:37:03.054911+00	0
+2141	0	2	0	10	0	0	3	2	2026-07-03 09:37:03.06252+00	0
+2142	0	1	0	10	20	1	5	3	2026-07-03 09:37:03.067212+00	0
+2143	0	1	0	10	0	0	6	1	2026-07-03 09:38:03.042504+00	0
+2144	0	2	0	10	0	0	3	2	2026-07-03 09:38:03.049982+00	0
+2145	0	1	0	10	20	1	5	3	2026-07-03 09:38:03.057597+00	0
+2146	0	1	0	10	0	0	6	1	2026-07-03 09:39:03.040503+00	0
+2147	0	2	0	10	0	0	3	2	2026-07-03 09:39:03.045436+00	0
+2148	0	1	0	10	20	1	5	3	2026-07-03 09:39:03.049606+00	0
+2149	0	1	0	10	0	0	6	1	2026-07-03 09:40:03.037821+00	0
+2150	0	2	0	10	0	0	3	2	2026-07-03 09:40:03.04547+00	0
+2151	0	1	0	10	20	1	5	3	2026-07-03 09:40:03.049795+00	0
+2152	0	1	0	10	0	0	6	1	2026-07-03 09:41:03.039885+00	0
+2153	0	2	0	10	0	0	3	2	2026-07-03 09:41:03.054343+00	0
+2154	0	1	0	10	20	1	5	3	2026-07-03 09:41:03.064543+00	0
+2155	0	1	0	10	0	0	6	1	2026-07-03 09:42:03.0294+00	0
+2156	0	2	0	10	0	0	3	2	2026-07-03 09:42:03.034396+00	0
+2157	0	1	0	10	20	1	5	3	2026-07-03 09:42:03.038334+00	0
+2158	0	1	0	10	0	0	6	1	2026-07-03 09:43:03.024321+00	0
+2159	0	2	0	10	0	0	3	2	2026-07-03 09:43:03.028751+00	0
+2160	0	1	0	10	20	1	5	3	2026-07-03 09:43:03.03287+00	0
+2161	0	1	0	10	0	0	6	1	2026-07-03 09:44:03.02308+00	0
+2162	0	2	0	10	0	0	3	2	2026-07-03 09:44:03.0275+00	0
+2163	0	1	0	10	20	1	5	3	2026-07-03 09:44:03.03156+00	0
+2164	0	1	0	10	0	0	6	1	2026-07-03 09:45:03.017094+00	0
+2165	0	2	0	10	0	0	3	2	2026-07-03 09:45:03.023561+00	0
+2166	0	1	0	10	20	1	5	3	2026-07-03 09:45:03.029707+00	0
+2167	0	1	0	10	0	0	6	1	2026-07-03 09:46:03.012176+00	0
+2168	0	2	0	10	0	0	3	2	2026-07-03 09:46:03.018538+00	0
+2169	0	1	0	10	20	1	5	3	2026-07-03 09:46:03.023972+00	0
+2170	0	1	0	10	0	0	6	1	2026-07-03 09:47:03.009302+00	0
+2171	0	2	0	10	0	0	3	2	2026-07-03 09:47:03.015863+00	0
+2172	0	1	0	10	20	1	5	3	2026-07-03 09:47:03.02063+00	0
+2173	0	1	0	10	0	0	6	1	2026-07-03 09:48:03.005264+00	0
+2174	0	2	0	10	0	0	3	2	2026-07-03 09:48:03.010823+00	0
+2175	0	1	0	10	20	1	5	3	2026-07-03 09:48:03.016165+00	0
+2176	0	1	0	10	0	0	6	1	2026-07-03 09:49:03.004187+00	0
+2177	0	2	0	10	0	0	3	2	2026-07-03 09:49:03.011628+00	0
+2178	0	1	0	10	20	1	5	3	2026-07-03 09:49:03.01648+00	0
+2179	0	1	0	10	0	0	6	1	2026-07-03 09:50:03.003+00	0
+2180	0	2	0	10	0	0	3	2	2026-07-03 09:50:03.013517+00	0
+2181	0	1	0	10	20	1	5	3	2026-07-03 09:50:03.023482+00	0
+2182	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 09:51:02.992909+00	83.33333333333334
+2183	0	2	0	10	0	0	3	2	2026-07-03 09:51:02.996476+00	0
+2184	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 09:51:03.000526+00	100
+2185	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 09:52:02.991152+00	83.33333333333334
+2186	0	2	0	10	0	0	3	2	2026-07-03 09:52:02.997278+00	0
+2187	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 09:52:03.001672+00	100
+2188	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 09:53:02.987093+00	83.33333333333334
+2189	0	2	0	10	0	0	3	2	2026-07-03 09:53:02.993138+00	0
+2190	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 09:53:02.998157+00	100
+2191	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 09:54:02.98323+00	83.33333333333334
+2192	0	2	0	10	0	0	3	2	2026-07-03 09:54:02.988853+00	0
+2193	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 09:54:02.992834+00	100
+2194	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 09:55:02.97922+00	83.33333333333334
+2195	0	2	0	10	0	0	3	2	2026-07-03 09:55:02.984784+00	0
+2196	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 09:55:02.989267+00	100
+2197	0	1	0	10	0	0	6	1	2026-07-03 09:56:02.975486+00	0
+2198	0	2	0	10	0	0	3	2	2026-07-03 09:56:02.982469+00	0
+2199	0	1	0	10	20	1	5	3	2026-07-03 09:56:02.987021+00	0
+2200	0	1	0	10	0	0	6	1	2026-07-03 09:57:02.973808+00	0
+2201	0	2	0	10	0	0	3	2	2026-07-03 09:57:02.979892+00	0
+2202	0	1	0	10	20	1	5	3	2026-07-03 09:57:02.984921+00	0
+2203	0	1	0	10	0	0	6	1	2026-07-03 09:58:02.96996+00	0
+2204	0	2	0	10	0	0	3	2	2026-07-03 09:58:02.976177+00	0
+2205	0	1	0	10	20	1	5	3	2026-07-03 09:58:02.98047+00	0
+2206	0	1	0	10	0	0	6	1	2026-07-03 10:00:19.770623+00	0
+2207	0	1	0	10	0	0	6	1	2026-07-03 10:00:19.776558+00	0
+2208	0	2	0	10	0	0	3	2	2026-07-03 10:00:20.068432+00	0
+2209	0	1	0	10	20	1	5	3	2026-07-03 10:00:20.100168+00	0
+2210	0	2	0	10	0	0	3	2	2026-07-03 10:00:20.088379+00	0
+2211	0	1	0	10	20	1	5	3	2026-07-03 10:00:20.149337+00	0
+2212	0	1	0	10	0	0	6	1	2026-07-03 10:08:51.442951+00	0
+2213	0	1	0	10	0	0	6	1	2026-07-03 10:08:51.440601+00	0
+2214	0	2	0	10	0	0	3	2	2026-07-03 10:08:51.653544+00	0
+2215	0	2	0	10	0	0	3	2	2026-07-03 10:08:51.655225+00	0
+2216	0	1	0	10	20	1	5	3	2026-07-03 10:08:51.700526+00	0
+2217	0	1	0	10	20	1	5	3	2026-07-03 10:08:51.71465+00	0
+2218	0	1	0	10	0	0	6	1	2026-07-03 10:09:50.143541+00	0
+2219	0	2	0	10	0	0	3	2	2026-07-03 10:09:50.154989+00	0
+2220	0	1	0	10	20	1	5	3	2026-07-03 10:09:50.169515+00	0
+2221	0	1	0	10	0	0	6	1	2026-07-03 10:10:50.13605+00	0
+2222	0	2	0	10	0	0	3	2	2026-07-03 10:10:50.144948+00	0
+2223	0	1	0	10	20	1	5	3	2026-07-03 10:10:50.15313+00	0
+2224	0	1	0	10	0	0	6	1	2026-07-03 10:11:50.130123+00	0
+2225	0	2	0	10	0	0	3	2	2026-07-03 10:11:50.141306+00	0
+2226	0	1	0	10	20	1	5	3	2026-07-03 10:11:50.151198+00	0
+2227	0	1	0	10	0	0	6	1	2026-07-03 10:12:50.12545+00	0
+2228	0	2	0	10	0	0	3	2	2026-07-03 10:12:50.135857+00	0
+2229	0	1	0	10	20	1	5	3	2026-07-03 10:12:50.146321+00	0
+2230	0	1	0	10	0	0	6	1	2026-07-03 10:13:50.116192+00	0
+2231	0	2	0	10	0	0	3	2	2026-07-03 10:13:50.126459+00	0
+2232	0	1	0	10	20	1	5	3	2026-07-03 10:13:50.135584+00	0
+2233	0	1	0	10	0	0	6	1	2026-07-03 10:14:50.111425+00	0
+2234	0	2	0	10	0	0	3	2	2026-07-03 10:14:50.124793+00	0
+2235	0	1	0	10	20	1	5	3	2026-07-03 10:14:50.134314+00	0
+2236	0	1	0	10	0	0	6	1	2026-07-03 10:15:50.105674+00	0
+2237	0	2	0	10	0	0	3	2	2026-07-03 10:15:50.113813+00	0
+2238	0	1	0	10	20	1	5	3	2026-07-03 10:15:50.121461+00	0
+2239	0	1	0	10	0	0	6	1	2026-07-03 10:16:50.099923+00	0
+2240	0	2	0	10	0	0	3	2	2026-07-03 10:16:50.109216+00	0
+2241	0	1	0	10	20	1	5	3	2026-07-03 10:16:50.118512+00	0
+2242	0	1	0	10	0	0	6	1	2026-07-03 10:17:50.094792+00	0
+2243	0	2	0	10	0	0	3	2	2026-07-03 10:17:50.105172+00	0
+2244	0	1	0	10	20	1	5	3	2026-07-03 10:17:50.112979+00	0
+2245	0	1	0	10	0	0	6	1	2026-07-03 10:18:50.086051+00	0
+2246	0	2	0	10	0	0	3	2	2026-07-03 10:18:50.094002+00	0
+2247	0	1	0	10	20	1	5	3	2026-07-03 10:18:50.100901+00	0
+2248	0	1	0	10	0	0	6	1	2026-07-03 10:19:50.085742+00	0
+2249	0	2	0	10	0	0	3	2	2026-07-03 10:19:50.093884+00	0
+2250	0	1	0	10	20	1	5	3	2026-07-03 10:19:50.102461+00	0
+2251	0	1	0	10	0	0	6	1	2026-07-03 10:20:50.078089+00	0
+2252	0	2	0	10	0	0	3	2	2026-07-03 10:20:50.087112+00	0
+2253	0	1	0	10	20	1	5	3	2026-07-03 10:20:50.094344+00	0
+2254	0	1	0	10	0	0	6	1	2026-07-03 10:21:50.07633+00	0
+2255	0	2	0	10	0	0	3	2	2026-07-03 10:21:50.086656+00	0
+2256	0	1	0	10	20	1	5	3	2026-07-03 10:21:50.096517+00	0
+2257	0	1	0	10	0	0	6	1	2026-07-03 10:22:50.067474+00	0
+2258	0	2	0	10	0	0	3	2	2026-07-03 10:22:50.077772+00	0
+2259	0	1	0	10	20	1	5	3	2026-07-03 10:22:50.085536+00	0
+2260	0	1	0	10	0	0	6	1	2026-07-03 10:23:50.062748+00	0
+2261	0	2	0	10	0	0	3	2	2026-07-03 10:23:50.072389+00	0
+2262	0	1	0	10	20	1	5	3	2026-07-03 10:23:50.080515+00	0
+2263	0	1	0	10	0	0	6	1	2026-07-03 10:24:50.062773+00	0
+2264	0	2	0	10	0	0	3	2	2026-07-03 10:24:50.072363+00	0
+2265	0	1	0	10	20	1	5	3	2026-07-03 10:24:50.081642+00	0
+2266	0	1	0	10	0	0	6	1	2026-07-03 10:25:50.056733+00	0
+2267	0	2	0	10	0	0	3	2	2026-07-03 10:25:50.066188+00	0
+2268	0	1	0	10	20	1	5	3	2026-07-03 10:25:50.074763+00	0
+2269	0	1	0	10	0	0	6	1	2026-07-03 10:26:50.052789+00	0
+2270	0	2	0	10	0	0	3	2	2026-07-03 10:26:50.062492+00	0
+2271	0	1	0	10	20	1	5	3	2026-07-03 10:26:50.070751+00	0
+2272	0	1	0	10	0	0	6	1	2026-07-03 10:27:50.042094+00	0
+2273	0	2	0	10	0	0	3	2	2026-07-03 10:27:50.05019+00	0
+2274	0	1	0	10	20	1	5	3	2026-07-03 10:27:50.059166+00	0
+2275	0	1	0	10	0	0	6	1	2026-07-03 10:28:50.039379+00	0
+2276	0	2	0	10	0	0	3	2	2026-07-03 10:28:50.048308+00	0
+2277	0	1	0	10	20	1	5	3	2026-07-03 10:28:50.059465+00	0
+2278	0	1	0	10	0	0	6	1	2026-07-03 10:29:50.037623+00	0
+2279	0	2	0	10	0	0	3	2	2026-07-03 10:29:50.048266+00	0
+2280	0	1	0	10	20	1	5	3	2026-07-03 10:29:50.057735+00	0
+2281	0	1	0	10	0	0	6	1	2026-07-03 10:30:50.028677+00	0
+2282	0	2	0	10	0	0	3	2	2026-07-03 10:30:50.036661+00	0
+2283	0	1	0	10	20	1	5	3	2026-07-03 10:30:50.045741+00	0
+2284	0	1	0	10	0	0	6	1	2026-07-03 10:31:50.026652+00	0
+2285	0	2	0	10	0	0	3	2	2026-07-03 10:31:50.034193+00	0
+2286	0	1	0	10	20	1	5	3	2026-07-03 10:31:50.041105+00	0
+2287	0	1	0	10	0	0	6	1	2026-07-03 10:32:50.020255+00	0
+2288	0	2	0	10	0	0	3	2	2026-07-03 10:32:50.029052+00	0
+2289	0	1	0	10	20	1	5	3	2026-07-03 10:32:50.038024+00	0
+2290	0	1	0	10	0	0	6	1	2026-07-03 10:33:50.014788+00	0
+2291	0	2	0	10	0	0	3	2	2026-07-03 10:33:50.023677+00	0
+2292	0	1	0	10	20	1	5	3	2026-07-03 10:33:50.031579+00	0
+2293	0	1	0	10	0	0	6	1	2026-07-03 10:34:50.013803+00	0
+2294	0	2	0	10	0	0	3	2	2026-07-03 10:34:50.024023+00	0
+2295	0	1	0	10	20	1	5	3	2026-07-03 10:34:50.032146+00	0
+2296	0	1	0	10	0	0	6	1	2026-07-03 10:35:50.010573+00	0
+2297	0	2	0	10	0	0	3	2	2026-07-03 10:35:50.021988+00	0
+2298	0	1	0	10	20	1	5	3	2026-07-03 10:35:50.031803+00	0
+2299	0	1	0	10	0	0	6	1	2026-07-03 10:36:49.999552+00	0
+2300	0	2	0	10	0	0	3	2	2026-07-03 10:36:50.008229+00	0
+2301	0	1	0	10	20	1	5	3	2026-07-03 10:36:50.018291+00	0
+2302	0	1	0	10	0	0	6	1	2026-07-03 10:37:50.001221+00	0
+2303	0	2	0	10	0	0	3	2	2026-07-03 10:37:50.01152+00	0
+2304	0	1	0	10	20	1	5	3	2026-07-03 10:37:50.022085+00	0
+2305	0	1	0	10	0	0	6	1	2026-07-03 10:38:49.99306+00	0
+2306	0	2	0	10	0	0	3	2	2026-07-03 10:38:50.005352+00	0
+2307	0	1	0	10	20	1	5	3	2026-07-03 10:38:50.016274+00	0
+2308	0	1	0	10	0	0	6	1	2026-07-03 10:39:49.989672+00	0
+2309	0	2	0	10	0	0	3	2	2026-07-03 10:39:49.999838+00	0
+2310	0	1	0	10	20	1	5	3	2026-07-03 10:39:50.010106+00	0
+2311	0	1	0	10	0	0	6	1	2026-07-03 10:40:49.98451+00	0
+2312	0	2	0	10	0	0	3	2	2026-07-03 10:40:49.994236+00	0
+2313	0	1	0	10	20	1	5	3	2026-07-03 10:40:50.001775+00	0
+2314	0	1	0	10	0	0	6	1	2026-07-03 10:41:49.97959+00	0
+2315	0	2	0	10	0	0	3	2	2026-07-03 10:41:49.990178+00	0
+2316	0	1	0	10	20	1	5	3	2026-07-03 10:41:50.008458+00	0
+2317	0	1	0	10	0	0	6	1	2026-07-03 10:42:49.983768+00	0
+2318	0	2	0	10	0	0	3	2	2026-07-03 10:42:49.999158+00	0
+2319	0	1	0	10	20	1	5	3	2026-07-03 10:42:50.014107+00	0
+2320	0	1	0	10	0	0	6	1	2026-07-03 10:43:49.982558+00	0
+2321	0	2	0	10	0	0	3	2	2026-07-03 10:43:50.001754+00	0
+2322	0	1	0	10	20	1	5	3	2026-07-03 10:43:50.01478+00	0
+2323	0	1	0	10	0	0	6	1	2026-07-03 10:44:49.966154+00	0
+2324	0	2	0	10	0	0	3	2	2026-07-03 10:44:49.977208+00	0
+2325	0	1	0	10	20	1	5	3	2026-07-03 10:44:49.98578+00	0
+2326	0	1	0	10	0	0	6	1	2026-07-03 10:45:49.96322+00	0
+2327	0	2	0	10	0	0	3	2	2026-07-03 10:45:49.97271+00	0
+2328	0	1	0	10	20	1	5	3	2026-07-03 10:45:49.982454+00	0
+2329	0	1	0	10	0	0	6	1	2026-07-03 10:46:49.955351+00	0
+2330	0	2	0	10	0	0	3	2	2026-07-03 10:46:49.963316+00	0
+2331	0	1	0	10	20	1	5	3	2026-07-03 10:46:49.970866+00	0
+2332	0	1	0	10	0	0	6	1	2026-07-03 10:47:49.950646+00	0
+2333	0	2	0	10	0	0	3	2	2026-07-03 10:47:49.963298+00	0
+2334	0	1	0	10	20	1	5	3	2026-07-03 10:47:49.970942+00	0
+2335	0	1	0	10	0	0	6	1	2026-07-03 10:48:49.945603+00	0
+2336	0	2	0	10	0	0	3	2	2026-07-03 10:48:49.953416+00	0
+2337	0	1	0	10	20	1	5	3	2026-07-03 10:48:49.960844+00	0
+2338	0	1	0	10	0	0	6	1	2026-07-03 10:49:49.942054+00	0
+2339	0	2	0	10	0	0	3	2	2026-07-03 10:49:49.952106+00	0
+2340	0	1	0	10	20	1	5	3	2026-07-03 10:49:49.959898+00	0
+2341	0	1	0	10	0	0	6	1	2026-07-03 10:50:49.937929+00	0
+2342	0	2	0	10	0	0	3	2	2026-07-03 10:50:49.948552+00	0
+2343	0	1	0	10	20	1	5	3	2026-07-03 10:50:49.956689+00	0
+2344	0	1	0	10	0	0	6	1	2026-07-03 10:51:49.931346+00	0
+2345	0	2	0	10	0	0	3	2	2026-07-03 10:51:49.941524+00	0
+2346	0	1	0	10	20	1	5	3	2026-07-03 10:51:49.950062+00	0
+2347	0	1	0	10	0	0	6	1	2026-07-03 10:52:49.935338+00	0
+2348	0	2	0	10	0	0	3	2	2026-07-03 10:52:49.948854+00	0
+2349	0	1	0	10	20	1	5	3	2026-07-03 10:52:49.96375+00	0
+2350	0	1	0	10	0	0	6	1	2026-07-03 10:53:49.929279+00	0
+2351	0	2	0	10	0	0	3	2	2026-07-03 10:53:49.939159+00	0
+2352	0	1	0	10	20	1	5	3	2026-07-03 10:53:49.945837+00	0
+2353	0	1	0	10	0	0	6	1	2026-07-03 10:54:49.927695+00	0
+2354	0	2	0	10	0	0	3	2	2026-07-03 10:54:49.958443+00	0
+2355	0	1	0	10	20	1	5	3	2026-07-03 10:54:49.977729+00	0
+2357	0	1	0	10	0	0	6	1	2026-07-03 10:56:47.94266+00	0
+2356	0	1	0	10	0	0	6	1	2026-07-03 10:56:47.942668+00	0
+2358	0	2	0	10	0	0	3	2	2026-07-03 10:56:48.185424+00	0
+2359	0	2	0	10	0	0	3	2	2026-07-03 10:56:48.202299+00	0
+2360	0	1	0	10	20	1	5	3	2026-07-03 10:56:48.229576+00	0
+2361	0	1	0	10	20	1	5	3	2026-07-03 10:56:48.240386+00	0
+2362	0	1	0	10	0	0	6	1	2026-07-03 10:57:46.689837+00	0
+2363	0	2	0	10	0	0	3	2	2026-07-03 10:57:46.702734+00	0
+2364	0	1	0	10	20	1	5	3	2026-07-03 10:57:46.717154+00	0
+2365	0	1	0	10	0	0	6	1	2026-07-03 10:58:46.683564+00	0
+2366	0	2	0	10	0	0	3	2	2026-07-03 10:58:46.695322+00	0
+2367	0	1	0	10	20	1	5	3	2026-07-03 10:58:46.706855+00	0
+2368	0	1	0	10	0	0	6	1	2026-07-03 10:59:46.676129+00	0
+2369	0	2	0	10	0	0	3	2	2026-07-03 10:59:46.684423+00	0
+2370	0	1	0	10	20	1	5	3	2026-07-03 10:59:46.693844+00	0
+2371	0	1	0	10	0	0	6	1	2026-07-03 11:00:46.680214+00	0
+2372	0	2	0	10	0	0	3	2	2026-07-03 11:00:46.693118+00	0
+2373	0	1	0	10	20	1	5	3	2026-07-03 11:00:46.705656+00	0
+2374	0	1	0	10	0	0	6	1	2026-07-03 11:01:46.671246+00	0
+2375	0	2	0	10	0	0	3	2	2026-07-03 11:01:46.682681+00	0
+2376	0	1	0	10	20	1	5	3	2026-07-03 11:01:46.695234+00	0
+2377	0	1	0	10	0	0	6	1	2026-07-03 11:02:46.665142+00	0
+2378	0	2	0	10	0	0	3	2	2026-07-03 11:02:46.675269+00	0
+2379	0	1	0	10	20	1	5	3	2026-07-03 11:02:46.684805+00	0
+2380	1	1	0	67.5	83.33333333333334	5	2	1	2026-07-03 11:03:46.66057+00	66.66666666666666
+2381	0	2	0	10	0	0	3	2	2026-07-03 11:03:46.670474+00	0
+2382	0	1	0	78	140	7	1	3	2026-07-03 11:03:46.68025+00	80
+2383	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:04:46.655087+00	83.33333333333334
+2384	0	2	0	10	0	0	3	2	2026-07-03 11:04:46.665915+00	0
+2385	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:04:46.678892+00	100
+2386	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:05:46.647894+00	83.33333333333334
+2387	0	2	0	10	0	0	3	2	2026-07-03 11:05:46.656124+00	0
+2388	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:05:46.665823+00	100
+2389	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:06:46.64631+00	83.33333333333334
+2390	0	2	0	10	0	0	3	2	2026-07-03 11:06:46.655614+00	0
+2391	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:06:46.666112+00	100
+2392	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:07:46.642571+00	83.33333333333334
+2393	0	2	0	10	0	0	3	2	2026-07-03 11:07:46.650528+00	0
+2394	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:07:46.657962+00	100
+2395	0	1	0	38.333333333333336	66.66666666666666	4	4	1	2026-07-03 11:08:46.635036+00	33.33333333333333
+2396	0	2	0	10	0	0	3	2	2026-07-03 11:08:46.641537+00	0
+2397	1	1	0	45	60	3	3	3	2026-07-03 11:08:46.648296+00	40
+2398	0	1	0	10	0	0	6	1	2026-07-03 11:09:46.633004+00	0
+2399	0	2	0	10	0	0	3	2	2026-07-03 11:09:46.64109+00	0
+2400	0	1	0	10	20	1	5	3	2026-07-03 11:09:46.650296+00	0
+2401	0	1	0	10	0	0	6	1	2026-07-03 11:10:46.630386+00	0
+2402	0	2	0	10	0	0	3	2	2026-07-03 11:10:46.641056+00	0
+2403	0	1	0	10	20	1	5	3	2026-07-03 11:10:46.651585+00	0
+2404	0	1	0	10	0	0	6	1	2026-07-03 11:11:46.621071+00	0
+2405	0	2	0	10	0	0	3	2	2026-07-03 11:11:46.62805+00	0
+2406	0	1	0	10	20	1	5	3	2026-07-03 11:11:46.63541+00	0
+2407	0	1	0	10	0	0	6	1	2026-07-03 11:12:46.618439+00	0
+2408	0	2	0	10	0	0	3	2	2026-07-03 11:12:46.626202+00	0
+2409	0	1	0	10	20	1	5	3	2026-07-03 11:12:46.632845+00	0
+2410	0	1	0	10	0	0	6	1	2026-07-03 11:13:46.620707+00	0
+2411	0	2	0	10	0	0	3	2	2026-07-03 11:13:46.629466+00	0
+2412	0	1	0	10	20	1	5	3	2026-07-03 11:13:46.637544+00	0
+2413	0	1	0	10	0	0	6	1	2026-07-03 11:14:46.606619+00	0
+2414	0	2	0	10	0	0	3	2	2026-07-03 11:14:46.618238+00	0
+2415	0	1	0	10	20	1	5	3	2026-07-03 11:14:46.627208+00	0
+2416	0	1	0	10	0	0	6	1	2026-07-03 11:15:46.623171+00	0
+2417	0	2	0	10	0	0	3	2	2026-07-03 11:15:46.63483+00	0
+2418	0	1	0	10	20	1	5	3	2026-07-03 11:15:46.647166+00	0
+2419	0	1	0	10	0	0	6	1	2026-07-03 11:16:46.59756+00	0
+2420	0	2	0	10	0	0	3	2	2026-07-03 11:16:46.605305+00	0
+2421	0	1	0	10	20	1	5	3	2026-07-03 11:16:46.617121+00	0
+2422	0	1	0	10	0	0	6	1	2026-07-03 11:17:46.591587+00	0
+2423	0	2	0	10	0	0	3	2	2026-07-03 11:17:46.600545+00	0
+2424	0	1	0	10	20	1	5	3	2026-07-03 11:17:46.60764+00	0
+2425	0	1	0	10	0	0	6	1	2026-07-03 11:18:46.593271+00	0
+2426	0	2	0	10	0	0	3	2	2026-07-03 11:18:46.6066+00	0
+2427	0	1	0	10	20	1	5	3	2026-07-03 11:18:46.617683+00	0
+2428	0	1	0	10	0	0	6	1	2026-07-03 11:19:46.580543+00	0
+2429	0	2	0	10	0	0	3	2	2026-07-03 11:19:46.588551+00	0
+2430	0	1	0	10	20	1	5	3	2026-07-03 11:19:46.594454+00	0
+2431	0	1	0	10	0	0	6	1	2026-07-03 11:20:46.575029+00	0
+2432	0	2	0	10	0	0	3	2	2026-07-03 11:20:46.58288+00	0
+2433	0	1	0	10	20	1	5	3	2026-07-03 11:20:46.589537+00	0
+2434	0	1	0	10	0	0	6	1	2026-07-03 11:21:46.571221+00	0
+2435	0	2	0	10	0	0	3	2	2026-07-03 11:21:46.579162+00	0
+2436	0	1	0	10	20	1	5	3	2026-07-03 11:21:46.587529+00	0
+2437	1	1	0	25	0	0	5	1	2026-07-03 11:22:46.565642+00	16.666666666666664
+2438	0	2	0	10	0	0	3	2	2026-07-03 11:22:46.579534+00	0
+2439	0	1	0	10	20	1	5	3	2026-07-03 11:22:46.592322+00	0
+2440	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:23:46.560074+00	83.33333333333334
+2441	0	2	0	10	0	0	3	2	2026-07-03 11:23:46.56598+00	0
+2442	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:23:46.570583+00	100
+2443	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:24:46.553623+00	83.33333333333334
+2444	0	2	0	10	0	0	3	2	2026-07-03 11:24:46.56029+00	0
+2445	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:24:46.56573+00	100
+2446	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:25:46.549156+00	83.33333333333334
+2447	0	2	0	10	0	0	3	2	2026-07-03 11:25:46.556493+00	0
+2448	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:25:46.563997+00	100
+2449	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:26:46.543247+00	83.33333333333334
+2450	0	2	0	10	0	0	3	2	2026-07-03 11:26:46.548599+00	0
+2451	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:26:46.555572+00	100
+2452	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:27:46.540414+00	83.33333333333334
+2453	0	2	0	10	0	0	3	2	2026-07-03 11:27:46.547864+00	0
+2454	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:27:46.554521+00	100
+2455	0	1	0	10	0	0	6	1	2026-07-03 11:28:46.541769+00	0
+2456	0	2	0	10	0	0	3	2	2026-07-03 11:28:46.552367+00	0
+2457	0	1	0	10	20	1	5	3	2026-07-03 11:28:46.558645+00	0
+2458	0	1	0	10	0	0	6	1	2026-07-03 11:29:46.535492+00	0
+2459	0	2	0	10	0	0	3	2	2026-07-03 11:29:46.542231+00	0
+2460	0	1	0	10	20	1	5	3	2026-07-03 11:29:46.546571+00	0
+2461	0	1	0	10	0	0	6	1	2026-07-03 11:30:46.527832+00	0
+2462	0	2	0	10	0	0	3	2	2026-07-03 11:30:46.533921+00	0
+2463	0	1	0	10	20	1	5	3	2026-07-03 11:30:46.539924+00	0
+2464	0	1	0	10	0	0	6	1	2026-07-03 11:31:46.523204+00	0
+2465	0	2	0	10	0	0	3	2	2026-07-03 11:31:46.529645+00	0
+2466	0	1	0	10	20	1	5	3	2026-07-03 11:31:46.536026+00	0
+2467	0	1	0	10	0	0	6	1	2026-07-03 11:32:46.520813+00	0
+2468	0	2	0	10	0	0	3	2	2026-07-03 11:32:46.52906+00	0
+2469	0	1	0	10	20	1	5	3	2026-07-03 11:32:46.534889+00	0
+2470	0	1	0	10	0	0	6	1	2026-07-03 11:33:46.519636+00	0
+2471	0	2	0	10	0	0	3	2	2026-07-03 11:33:46.531274+00	0
+2472	0	1	0	10	20	1	5	3	2026-07-03 11:33:46.540417+00	0
+2473	0	1	0	10	0	0	6	1	2026-07-03 11:34:46.51101+00	0
+2474	0	2	0	10	0	0	3	2	2026-07-03 11:34:46.517116+00	0
+2475	0	1	0	10	20	1	5	3	2026-07-03 11:34:46.524497+00	0
+2476	0	1	0	10	0	0	6	1	2026-07-03 11:35:46.506766+00	0
+2477	0	2	0	10	0	0	3	2	2026-07-03 11:35:46.514984+00	0
+2478	0	1	0	10	20	1	5	3	2026-07-03 11:35:46.520339+00	0
+2479	0	1	0	10	0	0	6	1	2026-07-03 11:36:46.506547+00	0
+2480	0	2	0	10	0	0	3	2	2026-07-03 11:36:46.515951+00	0
+2481	0	1	0	10	20	1	5	3	2026-07-03 11:36:46.524412+00	0
+2482	0	1	0	10	0	0	6	1	2026-07-03 11:37:46.49929+00	0
+2483	0	2	0	10	0	0	3	2	2026-07-03 11:37:46.509124+00	0
+2484	0	1	0	10	20	1	5	3	2026-07-03 11:37:46.518304+00	0
+2485	0	1	0	10	0	0	6	1	2026-07-03 11:38:46.496004+00	0
+2486	0	2	0	10	0	0	3	2	2026-07-03 11:38:46.50578+00	0
+2487	0	1	0	10	20	1	5	3	2026-07-03 11:38:46.516481+00	0
+2488	0	1	0	10	0	0	6	1	2026-07-03 11:39:46.490522+00	0
+2489	0	2	0	10	0	0	3	2	2026-07-03 11:39:46.498963+00	0
+2490	0	1	0	10	20	1	5	3	2026-07-03 11:39:46.506787+00	0
+2491	0	1	0	10	0	0	6	1	2026-07-03 11:40:46.489195+00	0
+2492	0	2	0	10	0	0	3	2	2026-07-03 11:40:46.497577+00	0
+2493	0	1	0	10	20	1	5	3	2026-07-03 11:40:46.505866+00	0
+2494	0	1	0	10	0	0	6	1	2026-07-03 11:41:46.483666+00	0
+2495	0	2	0	10	0	0	3	2	2026-07-03 11:41:46.490769+00	0
+2496	0	1	0	10	20	1	5	3	2026-07-03 11:41:46.496707+00	0
+2497	0	1	0	10	0	0	6	1	2026-07-03 11:42:46.47848+00	0
+2498	0	2	0	10	0	0	3	2	2026-07-03 11:42:46.486779+00	0
+2499	0	1	0	10	20	1	5	3	2026-07-03 11:42:46.496024+00	0
+2500	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:43:46.472098+00	83.33333333333334
+2501	0	2	0	10	0	0	3	2	2026-07-03 11:43:46.479293+00	0
+2502	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:43:46.486799+00	100
+2503	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:44:46.471368+00	83.33333333333334
+2504	0	2	0	10	0	0	3	2	2026-07-03 11:44:46.479412+00	0
+2505	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:44:46.485396+00	100
+2506	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:45:46.466281+00	83.33333333333334
+2507	0	2	0	10	0	0	3	2	2026-07-03 11:45:46.473911+00	0
+2508	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:45:46.480382+00	100
+2509	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:46:46.460908+00	83.33333333333334
+2510	0	2	0	10	0	0	3	2	2026-07-03 11:46:46.46791+00	0
+2511	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:46:46.474929+00	100
+2512	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:47:46.457404+00	83.33333333333334
+2513	0	2	0	10	0	0	3	2	2026-07-03 11:47:46.464+00	0
+2514	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:47:46.469209+00	100
+2515	0	1	0	10	0	0	6	1	2026-07-03 11:48:46.45358+00	0
+2516	0	2	0	10	0	0	3	2	2026-07-03 11:48:46.459724+00	0
+2517	0	1	0	10	20	1	5	3	2026-07-03 11:48:46.467001+00	0
+2518	0	1	0	10	0	0	6	1	2026-07-03 11:49:46.450105+00	0
+2519	0	2	0	10	0	0	3	2	2026-07-03 11:49:46.461626+00	0
+2520	0	1	0	10	20	1	5	3	2026-07-03 11:49:46.467393+00	0
+2521	0	1	0	10	0	0	6	1	2026-07-03 11:50:46.449293+00	0
+2522	0	2	0	10	0	0	3	2	2026-07-03 11:50:46.457435+00	0
+2523	0	1	0	10	20	1	5	3	2026-07-03 11:50:46.466007+00	0
+2524	0	1	0	10	0	0	6	1	2026-07-03 11:51:46.441755+00	0
+2525	0	2	0	10	0	0	3	2	2026-07-03 11:51:46.448388+00	0
+2526	0	1	0	10	20	1	5	3	2026-07-03 11:51:46.455419+00	0
+2527	0	1	0	10	0	0	6	1	2026-07-03 11:52:46.437408+00	0
+2528	0	2	0	10	0	0	3	2	2026-07-03 11:52:46.444792+00	0
+2529	0	1	0	10	20	1	5	3	2026-07-03 11:52:46.450113+00	0
+2530	0	1	0	80.83333333333333	150	9	1	1	2026-07-03 11:53:46.43304+00	83.33333333333334
+2531	0	2	0	10	0	0	3	2	2026-07-03 11:53:46.438517+00	0
+2532	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:53:46.447802+00	100
+2533	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:54:46.429418+00	83.33333333333334
+2534	0	2	0	10	0	0	3	2	2026-07-03 11:54:46.435063+00	0
+2535	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:54:46.44002+00	100
+2536	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:55:46.425319+00	83.33333333333334
+2537	0	2	0	10	0	0	3	2	2026-07-03 11:55:46.431788+00	0
+2538	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:55:46.438413+00	100
+2539	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:56:46.422187+00	83.33333333333334
+2540	0	2	0	10	0	0	3	2	2026-07-03 11:56:46.428028+00	0
+2541	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:56:46.433301+00	100
+2542	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-03 11:57:46.419944+00	83.33333333333334
+2543	0	2	0	10	0	0	3	2	2026-07-03 11:57:46.426549+00	0
+2544	0	1	0	95	220.00000000000003	11	0	3	2026-07-03 11:57:46.43146+00	100
+2545	0	1	0	10	0	0	6	1	2026-07-03 11:58:46.421427+00	0
+2546	0	2	0	10	0	0	3	2	2026-07-03 11:58:46.43129+00	0
+2547	0	1	0	10	20	1	5	3	2026-07-03 11:58:46.437868+00	0
+2548	0	1	0	10	0	0	6	1	2026-07-03 11:59:46.422708+00	0
+2549	0	2	0	10	0	0	3	2	2026-07-03 11:59:46.43251+00	0
+2550	0	1	0	10	20	1	5	3	2026-07-03 11:59:46.438498+00	0
+2551	0	1	0	10	0	0	6	1	2026-07-03 12:00:46.410393+00	0
+2552	0	2	0	10	0	0	3	2	2026-07-03 12:00:46.419646+00	0
+2553	0	1	0	10	20	1	5	3	2026-07-03 12:00:46.428028+00	0
+2554	0	1	0	10	0	0	6	1	2026-07-03 12:01:46.403844+00	0
+2555	0	2	0	10	0	0	3	2	2026-07-03 12:01:46.41278+00	0
+2556	0	1	0	10	20	1	5	3	2026-07-03 12:01:46.419785+00	0
+2557	0	1	0	10	0	0	6	1	2026-07-03 12:02:46.3994+00	0
+2558	0	2	0	10	0	0	3	2	2026-07-03 12:02:46.404588+00	0
+2559	0	1	0	10	20	1	5	3	2026-07-03 12:02:46.412944+00	0
+2560	0	1	0	10	0	0	6	1	2026-07-03 12:03:46.397562+00	0
+2561	0	2	0	10	0	0	3	2	2026-07-03 12:03:46.408787+00	0
+2562	0	1	0	10	20	1	5	3	2026-07-03 12:03:46.417007+00	0
+2590	0	1	0	10	0	0	6	1	2026-07-06 07:51:34.252856+00	0
+2591	0	1	0	10	0	0	6	1	2026-07-06 07:51:34.241029+00	0
+2592	0	2	0	10	0	0	3	2	2026-07-06 07:51:35.096803+00	0
+2593	0	2	0	10	0	0	3	2	2026-07-06 07:51:35.119669+00	0
+2594	0	1	0	10	20	1	5	3	2026-07-06 07:51:35.149949+00	0
+2595	0	1	0	10	20	1	5	3	2026-07-06 07:51:35.23981+00	0
+2596	0	1	0	10	0	0	6	1	2026-07-06 07:52:30.232353+00	0
+2597	0	2	0	10	0	0	3	2	2026-07-06 07:52:30.254391+00	0
+2598	0	1	0	10	20	1	5	3	2026-07-06 07:52:30.275634+00	0
+2599	0	1	0	10	0	0	6	1	2026-07-06 07:53:30.239983+00	0
+2600	0	2	0	10	0	0	3	2	2026-07-06 07:53:30.273334+00	0
+2601	0	1	0	10	20	1	5	3	2026-07-06 07:53:30.308547+00	0
+2602	0	1	0	10	0	0	6	1	2026-07-06 07:54:30.205997+00	0
+2603	0	2	0	10	0	0	3	2	2026-07-06 07:54:30.226537+00	0
+2604	0	1	0	10	20	1	5	3	2026-07-06 07:54:30.241429+00	0
+2605	0	1	0	10	0	0	6	1	2026-07-06 07:55:30.198652+00	0
+2606	0	2	0	10	0	0	3	2	2026-07-06 07:55:30.214001+00	0
+2607	0	1	0	10	20	1	5	3	2026-07-06 07:55:30.222456+00	0
+2608	0	1	0	10	0	0	6	1	2026-07-06 07:56:30.195742+00	0
+2609	0	2	0	10	0	0	3	2	2026-07-06 07:56:30.212949+00	0
+2610	0	1	0	10	20	1	5	3	2026-07-06 07:56:30.225691+00	0
+2611	0	1	0	10	0	0	6	1	2026-07-06 07:57:30.188582+00	0
+2612	0	2	0	10	0	0	3	2	2026-07-06 07:57:30.201337+00	0
+2613	0	1	0	10	20	1	5	3	2026-07-06 07:57:30.209497+00	0
+2614	0	1	0	10	0	0	6	1	2026-07-06 07:58:30.176484+00	0
+2615	0	2	0	10	0	0	3	2	2026-07-06 07:58:30.186282+00	0
+2616	0	1	0	10	20	1	5	3	2026-07-06 07:58:30.194535+00	0
+2617	0	1	0	10	0	0	6	1	2026-07-06 07:59:30.190523+00	0
+2618	0	2	0	10	0	0	3	2	2026-07-06 07:59:30.213535+00	0
+2619	0	1	0	10	20	1	5	3	2026-07-06 07:59:30.232832+00	0
+2620	0	1	0	10	0	0	6	1	2026-07-06 08:00:30.161321+00	0
+2621	0	2	0	10	0	0	3	2	2026-07-06 08:00:30.174669+00	0
+2622	0	1	0	10	20	1	5	3	2026-07-06 08:00:30.184477+00	0
+2623	0	1	0	10	0	0	6	1	2026-07-06 08:01:30.151907+00	0
+2624	0	2	0	10	0	0	3	2	2026-07-06 08:01:30.16828+00	0
+2625	0	1	0	10	20	1	5	3	2026-07-06 08:01:30.182589+00	0
+2626	0	1	0	10	0	0	6	1	2026-07-06 08:02:30.158471+00	0
+2627	0	2	0	10	0	0	3	2	2026-07-06 08:02:30.175558+00	0
+2628	0	1	0	10	20	1	5	3	2026-07-06 08:02:30.190995+00	0
+2629	0	1	0	10	0	0	6	1	2026-07-06 08:03:30.141379+00	0
+2630	0	2	0	10	0	0	3	2	2026-07-06 08:03:30.158573+00	0
+2631	0	1	0	10	20	1	5	3	2026-07-06 08:03:30.179841+00	0
+2632	0	1	0	10	0	0	6	1	2026-07-06 08:04:30.154373+00	0
+2633	0	2	0	10	0	0	3	2	2026-07-06 08:04:30.184935+00	0
+2634	0	1	0	10	20	1	5	3	2026-07-06 08:04:30.20432+00	0
+2635	0	1	0	10	0	0	6	1	2026-07-06 08:05:30.137485+00	0
+2636	0	2	0	10	0	0	3	2	2026-07-06 08:05:30.157729+00	0
+2637	0	1	0	10	20	1	5	3	2026-07-06 08:05:30.179479+00	0
+2638	0	1	0	10	0	0	6	1	2026-07-06 08:06:30.137702+00	0
+2639	0	2	0	10	0	0	3	2	2026-07-06 08:06:30.163891+00	0
+2640	0	1	0	10	20	1	5	3	2026-07-06 08:06:30.180864+00	0
+2641	0	1	0	10	0	0	6	1	2026-07-06 08:07:30.144995+00	0
+2642	0	2	0	10	0	0	3	2	2026-07-06 08:07:30.169826+00	0
+2643	0	1	0	10	0	0	5	3	2026-07-06 08:07:30.190512+00	0
+2644	0	1	0	10	0	0	6	1	2026-07-06 08:08:30.123747+00	0
+2645	0	2	0	10	0	0	3	2	2026-07-06 08:08:30.141816+00	0
+2646	0	1	0	10	0	0	5	3	2026-07-06 08:08:30.152994+00	0
+2647	0	1	0	10	0	0	6	1	2026-07-06 08:09:30.122795+00	0
+2648	0	2	0	10	0	0	3	2	2026-07-06 08:09:30.147828+00	0
+2649	0	1	0	10	0	0	5	3	2026-07-06 08:09:30.161591+00	0
+2650	0	1	0	10	0	0	6	1	2026-07-06 08:10:30.103512+00	0
+2651	0	2	0	10	0	0	3	2	2026-07-06 08:10:30.120383+00	0
+2652	0	1	0	10	0	0	5	3	2026-07-06 08:10:30.137364+00	0
+2653	0	1	0	10	0	0	6	1	2026-07-06 08:11:30.112781+00	0
+2654	0	2	0	10	0	0	3	2	2026-07-06 08:11:30.148581+00	0
+2655	0	1	0	10	0	0	5	3	2026-07-06 08:11:30.180723+00	0
+2656	0	1	0	10	0	0	6	1	2026-07-06 08:12:30.087367+00	0
+2657	0	2	0	10	0	0	3	2	2026-07-06 08:12:30.101498+00	0
+2658	0	1	0	10	0	0	5	3	2026-07-06 08:12:30.125644+00	0
+2659	0	1	0	10	0	0	6	1	2026-07-06 08:16:26.319425+00	0
+2660	0	1	0	10	0	0	6	1	2026-07-06 08:16:26.332973+00	0
+2661	0	2	0	10	0	0	3	2	2026-07-06 08:16:26.728637+00	0
+2662	0	2	0	10	0	0	3	2	2026-07-06 08:16:26.73422+00	0
+2663	0	1	0	10	0	0	5	3	2026-07-06 08:16:26.763448+00	0
+2664	0	1	0	10	0	0	5	3	2026-07-06 08:16:26.822293+00	0
+2665	0	1	0	10	0	0	6	1	2026-07-06 08:17:23.927015+00	0
+2666	0	2	0	10	0	0	3	2	2026-07-06 08:17:23.941901+00	0
+2667	0	1	0	10	0	0	5	3	2026-07-06 08:17:23.954+00	0
+2668	0	1	0	10	0	0	6	1	2026-07-06 08:18:23.933793+00	0
+2669	0	2	0	10	0	0	3	2	2026-07-06 08:18:23.957551+00	0
+2670	0	1	0	10	0	0	5	3	2026-07-06 08:18:23.981931+00	0
+2671	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-06 08:19:23.90349+00	83.33333333333334
+2672	0	2	0	10	0	0	3	2	2026-07-06 08:19:23.919099+00	0
+2673	0	1	0	95	200	10	0	3	2026-07-06 08:19:23.929336+00	100
+2674	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-06 08:20:23.884216+00	83.33333333333334
+2675	0	2	0	10	0	0	3	2	2026-07-06 08:20:23.902124+00	0
+2676	0	1	0	95	200	10	0	3	2026-07-06 08:20:23.915757+00	100
+2677	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-06 08:21:23.870012+00	83.33333333333334
+2678	0	2	0	10	0	0	3	2	2026-07-06 08:21:23.88594+00	0
+2679	0	1	0	95	200	10	0	3	2026-07-06 08:21:23.895865+00	100
+2680	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-06 08:22:23.859857+00	83.33333333333334
+2681	0	2	0	10	0	0	3	2	2026-07-06 08:22:23.872192+00	0
+2682	0	1	0	95	200	10	0	3	2026-07-06 08:22:23.88035+00	100
+2683	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-06 08:23:23.854653+00	83.33333333333334
+2684	0	2	0	10	0	0	3	2	2026-07-06 08:23:23.871295+00	0
+2685	0	1	0	95	200	10	0	3	2026-07-06 08:23:23.882198+00	100
+2686	0	1	0	10	0	0	6	1	2026-07-06 08:24:23.833389+00	0
+2687	0	2	0	10	0	0	3	2	2026-07-06 08:24:23.840736+00	0
+2688	0	1	0	10	0	0	5	3	2026-07-06 08:24:23.846776+00	0
+2689	0	1	0	10	0	0	6	1	2026-07-06 08:25:23.829474+00	0
+2690	0	2	0	10	0	0	3	2	2026-07-06 08:25:23.838743+00	0
+2691	0	1	0	10	0	0	5	3	2026-07-06 08:25:23.844783+00	0
+2692	0	1	0	10	0	0	6	1	2026-07-06 08:26:23.824406+00	0
+2693	0	2	0	10	0	0	3	2	2026-07-06 08:26:23.838719+00	0
+2694	0	1	0	10	0	0	5	3	2026-07-06 08:26:23.851096+00	0
+2695	0	1	0	10	0	0	6	1	2026-07-06 08:27:23.801031+00	0
+2696	0	2	0	10	0	0	3	2	2026-07-06 08:27:23.808917+00	0
+2697	0	1	0	10	0	0	5	3	2026-07-06 08:27:23.814398+00	0
+2698	0	1	0	10	0	0	6	1	2026-07-06 08:28:23.791223+00	0
+2699	0	2	0	10	0	0	3	2	2026-07-06 08:28:23.799776+00	0
+2700	0	1	0	10	0	0	5	3	2026-07-06 08:28:23.805305+00	0
+2701	0	1	0	10	0	0	6	1	2026-07-06 08:29:23.781793+00	0
+2702	0	2	0	10	0	0	3	2	2026-07-06 08:29:23.790444+00	0
+2703	0	1	0	10	0	0	5	3	2026-07-06 08:29:23.796955+00	0
+2704	0	1	0	10	0	0	6	1	2026-07-06 08:30:23.785376+00	0
+2705	0	2	0	10	0	0	3	2	2026-07-06 08:30:23.800827+00	0
+2706	0	1	0	10	0	0	5	3	2026-07-06 08:30:23.811827+00	0
+2707	0	1	0	10	0	0	6	1	2026-07-06 08:31:23.792684+00	0
+2708	0	2	0	10	0	0	3	2	2026-07-06 08:31:23.812881+00	0
+2709	0	1	0	10	0	0	5	3	2026-07-06 08:31:23.837054+00	0
+2710	0	1	0	10	0	0	6	1	2026-07-06 08:32:23.758092+00	0
+2711	0	2	0	10	0	0	3	2	2026-07-06 08:32:23.767737+00	0
+2712	0	1	0	10	0	0	5	3	2026-07-06 08:32:23.772831+00	0
+2713	0	1	0	10	0	0	6	1	2026-07-06 08:33:23.77299+00	0
+2714	0	2	0	10	0	0	3	2	2026-07-06 08:33:23.795449+00	0
+2715	0	1	0	10	0	0	5	3	2026-07-06 08:33:23.825396+00	0
+2716	0	1	0	10	0	0	6	1	2026-07-06 08:34:23.751083+00	0
+2717	0	2	0	10	0	0	3	2	2026-07-06 08:34:23.760098+00	0
+2718	0	1	0	10	0	0	5	3	2026-07-06 08:34:23.766267+00	0
+2719	0	1	0	10	0	0	6	1	2026-07-06 08:35:23.753432+00	0
+2720	0	2	0	10	0	0	3	2	2026-07-06 08:35:23.765406+00	0
+2721	0	1	0	10	0	0	5	3	2026-07-06 08:35:23.776944+00	0
+2722	0	1	0	10	0	0	6	1	2026-07-06 08:36:23.746776+00	0
+2723	0	2	0	10	0	0	3	2	2026-07-06 08:36:23.761779+00	0
+2724	0	1	0	10	0	0	5	3	2026-07-06 08:36:23.775877+00	0
+2725	0	1	0	10	0	0	6	1	2026-07-06 08:37:23.738925+00	0
+2726	0	2	0	10	0	0	3	2	2026-07-06 08:37:23.746622+00	0
+2727	0	1	0	10	0	0	5	3	2026-07-06 08:37:23.753695+00	0
+2728	0	1	0	10	0	0	6	1	2026-07-06 08:38:23.731817+00	0
+2729	0	2	0	10	0	0	3	2	2026-07-06 08:38:23.740573+00	0
+2730	0	1	0	10	0	0	5	3	2026-07-06 08:38:23.747188+00	0
+2731	0	1	0	10	0	0	6	1	2026-07-06 08:39:23.722558+00	0
+2732	0	2	0	10	0	0	3	2	2026-07-06 08:39:23.735044+00	0
+2733	0	1	0	10	0	0	5	3	2026-07-06 08:39:23.744791+00	0
+2734	0	1	0	10	0	0	6	1	2026-07-06 08:40:23.720432+00	0
+2735	0	2	0	10	0	0	3	2	2026-07-06 08:40:23.730373+00	0
+2736	0	1	0	10	0	0	5	3	2026-07-06 08:40:23.736363+00	0
+2737	0	1	0	10	0	0	6	1	2026-07-06 08:41:23.720137+00	0
+2738	0	2	0	10	0	0	3	2	2026-07-06 08:41:23.726978+00	0
+2739	0	1	0	10	0	0	5	3	2026-07-06 08:41:23.73283+00	0
+2740	0	1	0	10	0	0	6	1	2026-07-06 08:42:23.717182+00	0
+2741	0	2	0	10	0	0	3	2	2026-07-06 08:42:23.725848+00	0
+2742	0	1	0	10	0	0	5	3	2026-07-06 08:42:23.732749+00	0
+2743	0	1	0	10	0	0	6	1	2026-07-06 08:43:23.764836+00	0
+2744	0	2	0	10	0	0	3	2	2026-07-06 08:43:23.833638+00	0
+2745	0	1	0	10	0	0	5	3	2026-07-06 08:43:23.897072+00	0
+2746	0	1	0	10	0	0	6	1	2026-07-06 08:44:23.728831+00	0
+2747	0	2	0	10	0	0	3	2	2026-07-06 08:44:23.790766+00	0
+2748	0	1	0	10	0	0	5	3	2026-07-06 08:44:23.830728+00	0
+2749	0	1	0	10	0	0	6	1	2026-07-06 08:45:23.694134+00	0
+2750	0	2	0	10	0	0	3	2	2026-07-06 08:45:23.703981+00	0
+2751	0	1	0	10	0	0	5	3	2026-07-06 08:45:23.713758+00	0
+2752	0	1	0	10	0	0	6	1	2026-07-06 08:46:23.683412+00	0
+2753	0	2	0	10	0	0	3	2	2026-07-06 08:46:23.692103+00	0
+2754	0	1	0	10	0	0	5	3	2026-07-06 08:46:23.699354+00	0
+2755	0	1	0	10	0	0	6	1	2026-07-06 08:47:23.678055+00	0
+2756	0	2	0	10	0	0	3	2	2026-07-06 08:47:23.685906+00	0
+2757	0	1	0	10	0	0	5	3	2026-07-06 08:47:23.690258+00	0
+2758	0	1	0	10	0	0	6	1	2026-07-06 08:48:23.670741+00	0
+2759	0	2	0	10	0	0	3	2	2026-07-06 08:48:23.675917+00	0
+2760	0	1	0	10	0	0	5	3	2026-07-06 08:48:23.681852+00	0
+2761	0	1	0	10	0	0	6	1	2026-07-06 08:49:23.673691+00	0
+2762	0	2	0	10	0	0	3	2	2026-07-06 08:49:23.679991+00	0
+2763	0	1	0	10	0	0	5	3	2026-07-06 08:49:23.684866+00	0
+2764	0	1	0	10	0	0	6	1	2026-07-06 08:50:23.661616+00	0
+2765	0	2	0	10	0	0	3	2	2026-07-06 08:50:23.66995+00	0
+2766	0	1	0	10	0	0	5	3	2026-07-06 08:50:23.679635+00	0
+2767	0	1	0	10	0	0	6	1	2026-07-06 08:51:23.657754+00	0
+2768	0	2	0	10	0	0	3	2	2026-07-06 08:51:23.665646+00	0
+2769	0	1	0	10	0	0	5	3	2026-07-06 08:51:23.671364+00	0
+2770	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-06 08:52:23.65131+00	83.33333333333334
+2771	0	2	0	10	0	0	3	2	2026-07-06 08:52:23.66072+00	0
+2772	0	1	0	95	200	10	0	3	2026-07-06 08:52:23.666876+00	100
+2773	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-06 08:53:23.645205+00	83.33333333333334
+2774	0	2	0	10	0	0	3	2	2026-07-06 08:53:23.652763+00	0
+2775	0	1	0	95	200	10	0	3	2026-07-06 08:53:23.658489+00	100
+2776	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-06 08:54:23.648391+00	83.33333333333334
+2777	0	2	0	10	0	0	3	2	2026-07-06 08:54:23.668808+00	0
+2778	0	1	0	95	200	10	0	3	2026-07-06 08:54:23.682515+00	100
+2779	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-06 08:55:23.644857+00	83.33333333333334
+2780	0	2	0	10	0	0	3	2	2026-07-06 08:55:23.659942+00	0
+2781	0	1	0	95	200	10	0	3	2026-07-06 08:55:23.672941+00	100
+2782	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-06 08:56:23.643084+00	83.33333333333334
+2783	0	2	0	10	0	0	3	2	2026-07-06 08:56:23.660585+00	0
+2784	0	1	0	95	200	10	0	3	2026-07-06 08:56:23.677791+00	100
+2785	0	1	0	10	0	0	6	1	2026-07-06 08:57:23.628938+00	0
+2786	0	2	0	10	0	0	3	2	2026-07-06 08:57:23.641763+00	0
+2787	0	1	0	10	0	0	5	3	2026-07-06 08:57:23.650392+00	0
+2788	0	1	0	10	0	0	6	1	2026-07-06 08:58:23.635624+00	0
+2789	0	2	0	10	0	0	3	2	2026-07-06 08:58:23.65552+00	0
+2790	0	1	0	10	0	0	5	3	2026-07-06 08:58:23.672836+00	0
+2791	0	1	0	10	0	0	6	1	2026-07-06 08:59:23.61769+00	0
+2792	0	2	0	10	0	0	3	2	2026-07-06 08:59:23.624868+00	0
+2793	0	1	0	10	0	0	5	3	2026-07-06 08:59:23.630311+00	0
+2794	0	1	0	10	0	0	6	1	2026-07-06 09:00:23.618536+00	0
+2795	0	2	0	10	0	0	3	2	2026-07-06 09:00:23.62555+00	0
+2796	0	1	0	10	0	0	5	3	2026-07-06 09:00:23.631628+00	0
+2797	0	1	0	10	0	0	6	1	2026-07-06 09:01:23.610421+00	0
+2798	0	2	0	10	0	0	3	2	2026-07-06 09:01:23.61827+00	0
+2799	0	1	0	10	0	0	5	3	2026-07-06 09:01:23.623458+00	0
+2800	0	1	0	10	0	0	6	1	2026-07-06 09:02:23.608546+00	0
+2801	0	2	0	10	0	0	3	2	2026-07-06 09:02:23.619355+00	0
+2802	0	1	0	10	0	0	5	3	2026-07-06 09:02:23.627997+00	0
+2803	0	1	0	10	0	0	6	1	2026-07-06 09:03:23.560141+00	0
+2804	0	2	0	10	0	0	3	2	2026-07-06 09:03:23.568639+00	0
+2805	0	1	0	10	0	0	5	3	2026-07-06 09:03:23.574218+00	0
+2806	0	1	0	10	0	0	6	1	2026-07-06 09:04:23.558264+00	0
+2807	0	2	0	10	0	0	3	2	2026-07-06 09:04:23.570734+00	0
+2808	0	1	0	10	0	0	5	3	2026-07-06 09:04:23.579515+00	0
+2809	0	1	0	10	0	0	6	1	2026-07-06 09:05:23.552674+00	0
+2810	0	2	0	10	0	0	3	2	2026-07-06 09:05:23.56995+00	0
+2811	0	1	0	10	0	0	5	3	2026-07-06 09:05:23.589644+00	0
+2812	0	1	0	10	0	0	6	1	2026-07-06 09:06:23.595553+00	0
+2813	0	2	0	10	0	0	3	2	2026-07-06 09:06:23.633298+00	0
+2814	0	1	0	10	0	0	5	3	2026-07-06 09:06:23.692969+00	0
+2815	0	1	0	10	0	0	6	1	2026-07-06 09:07:23.529841+00	0
+2816	0	2	0	10	0	0	3	2	2026-07-06 09:07:23.536836+00	0
+2817	0	1	0	10	0	0	5	3	2026-07-06 09:07:23.543554+00	0
+2818	0	1	0	10	0	0	6	1	2026-07-06 09:08:23.566528+00	0
+2819	0	2	0	10	0	0	3	2	2026-07-06 09:08:23.593048+00	0
+2820	0	1	0	10	0	0	5	3	2026-07-06 09:08:23.620793+00	0
+2821	0	1	0	10	0	0	6	1	2026-07-06 09:09:23.520821+00	0
+2822	0	2	0	10	0	0	3	2	2026-07-06 09:09:23.54224+00	0
+2823	0	1	0	10	0	0	5	3	2026-07-06 09:09:23.56163+00	0
+2824	0	1	0	10	0	0	6	1	2026-07-06 09:10:23.531543+00	0
+2825	0	2	0	10	0	0	3	2	2026-07-06 09:10:23.569214+00	0
+2826	0	1	0	10	0	0	5	3	2026-07-06 09:10:23.611247+00	0
+2827	0	1	0	10	0	0	6	1	2026-07-06 09:11:23.517749+00	0
+2828	0	2	0	10	0	0	3	2	2026-07-06 09:11:23.54241+00	0
+2829	0	1	0	10	0	0	5	3	2026-07-06 09:11:23.572823+00	0
+2830	0	1	0	10	0	0	6	1	2026-07-06 09:12:23.48669+00	0
+2831	0	2	0	10	0	0	3	2	2026-07-06 09:12:23.492281+00	0
+2832	0	1	0	10	0	0	5	3	2026-07-06 09:12:23.498068+00	0
+2833	0	1	0	10	0	0	6	1	2026-07-06 09:13:23.477817+00	0
+2834	0	2	0	10	0	0	3	2	2026-07-06 09:13:23.48382+00	0
+2835	0	1	0	10	0	0	5	3	2026-07-06 09:13:23.489156+00	0
+2836	0	1	0	10	0	0	6	1	2026-07-06 09:14:23.469725+00	0
+2837	0	2	0	10	0	0	3	2	2026-07-06 09:14:23.479542+00	0
+2838	0	1	0	10	0	0	5	3	2026-07-06 09:14:23.484594+00	0
+2839	0	1	0	10	0	0	6	1	2026-07-06 09:15:23.464792+00	0
+2840	0	2	0	10	0	0	3	2	2026-07-06 09:15:23.4724+00	0
+2841	0	1	0	10	0	0	5	3	2026-07-06 09:15:23.477257+00	0
+2842	0	1	0	10	0	0	6	1	2026-07-06 09:16:23.459759+00	0
+2843	0	2	0	10	0	0	3	2	2026-07-06 09:16:23.465831+00	0
+2844	0	1	0	10	0	0	5	3	2026-07-06 09:16:23.471448+00	0
+2845	0	1	0	10	0	0	6	1	2026-07-06 09:17:23.449224+00	0
+2846	0	2	0	10	0	0	3	2	2026-07-06 09:17:23.456038+00	0
+2847	0	1	0	10	0	0	5	3	2026-07-06 09:17:23.464515+00	0
+2848	0	1	0	10	0	0	6	1	2026-07-06 09:18:23.442993+00	0
+2849	0	2	0	10	0	0	3	2	2026-07-06 09:18:23.447556+00	0
+2850	0	1	0	10	0	0	5	3	2026-07-06 09:18:23.451787+00	0
+2851	0	1	0	10	0	0	6	1	2026-07-06 09:19:23.439785+00	0
+2852	0	2	0	10	0	0	3	2	2026-07-06 09:19:23.445441+00	0
+2853	0	1	0	10	0	0	5	3	2026-07-06 09:19:23.450087+00	0
+2854	0	1	0	10	0	0	6	1	2026-07-06 09:20:23.434066+00	0
+2855	0	2	0	10	0	0	3	2	2026-07-06 09:20:23.441873+00	0
+2856	0	1	0	10	0	0	5	3	2026-07-06 09:20:23.447931+00	0
+2857	0	1	0	10	0	0	6	1	2026-07-06 09:21:23.43028+00	0
+2858	0	2	0	10	0	0	3	2	2026-07-06 09:21:23.438156+00	0
+2859	0	1	0	10	0	0	5	3	2026-07-06 09:21:23.444314+00	0
+2860	0	1	0	10	0	0	6	1	2026-07-06 09:22:23.424193+00	0
+2861	0	2	0	10	0	0	3	2	2026-07-06 09:22:23.429884+00	0
+2862	0	1	0	10	0	0	5	3	2026-07-06 09:22:23.434146+00	0
+2863	0	1	0	10	0	0	6	1	2026-07-06 09:23:23.415634+00	0
+2864	0	2	0	10	0	0	3	2	2026-07-06 09:23:23.423164+00	0
+2865	0	1	0	10	0	0	5	3	2026-07-06 09:23:23.427662+00	0
+2866	0	1	0	10	0	0	6	1	2026-07-06 09:24:23.41463+00	0
+2867	0	2	0	10	0	0	3	2	2026-07-06 09:24:23.420049+00	0
+2868	0	1	0	10	0	0	5	3	2026-07-06 09:24:23.424747+00	0
+2869	0	1	0	10	0	0	6	1	2026-07-06 09:25:23.411566+00	0
+2870	0	2	0	10	0	0	3	2	2026-07-06 09:25:23.423206+00	0
+2871	0	1	0	10	0	0	5	3	2026-07-06 09:25:23.433557+00	0
+2872	0	1	0	10	0	0	6	1	2026-07-06 09:26:23.407935+00	0
+2873	0	2	0	10	0	0	3	2	2026-07-06 09:26:23.42123+00	0
+2874	0	1	0	10	0	0	5	3	2026-07-06 09:26:23.434178+00	0
+2875	0	1	0	10	0	0	6	1	2026-07-06 09:27:23.438939+00	0
+2876	0	2	0	10	0	0	3	2	2026-07-06 09:27:23.472084+00	0
+2877	0	1	0	10	0	0	5	3	2026-07-06 09:27:23.531186+00	0
+2878	0	1	0	10	0	0	6	1	2026-07-06 09:28:23.415201+00	0
+2879	0	2	0	10	0	0	3	2	2026-07-06 09:28:23.442208+00	0
+2880	0	1	0	10	0	0	5	3	2026-07-06 09:28:23.473987+00	0
+2881	0	1	0	10	0	0	6	1	2026-07-06 09:29:23.456553+00	0
+2882	0	2	0	10	0	0	3	2	2026-07-06 09:29:23.527882+00	0
+2883	0	1	0	10	0	0	5	3	2026-07-06 09:29:23.554253+00	0
+2884	0	1	0	10	0	0	6	1	2026-07-06 09:30:23.366918+00	0
+2885	0	2	0	10	0	0	3	2	2026-07-06 09:30:23.381262+00	0
+2886	0	1	0	10	0	0	5	3	2026-07-06 09:30:23.394802+00	0
+2887	0	1	0	10	0	0	6	1	2026-07-06 09:31:23.352904+00	0
+2888	0	2	0	10	0	0	3	2	2026-07-06 09:31:23.365952+00	0
+2889	0	1	0	10	0	0	5	3	2026-07-06 09:31:23.377658+00	0
+2890	0	1	0	10	0	0	6	1	2026-07-06 09:32:23.33624+00	0
+2891	0	2	0	10	0	0	3	2	2026-07-06 09:32:23.345976+00	0
+2892	0	1	0	10	0	0	5	3	2026-07-06 09:32:23.353066+00	0
+2893	0	1	0	10	0	0	6	1	2026-07-06 09:33:23.341547+00	0
+2894	0	2	0	10	0	0	3	2	2026-07-06 09:33:23.367303+00	0
+2895	0	1	0	10	0	0	5	3	2026-07-06 09:33:23.398708+00	0
+2896	0	1	0	10	0	0	6	1	2026-07-06 09:34:23.308434+00	0
+2897	0	2	0	10	0	0	3	2	2026-07-06 09:34:23.325291+00	0
+2898	0	1	0	10	0	0	5	3	2026-07-06 09:34:23.344944+00	0
+2899	0	1	0	10	0	0	6	1	2026-07-06 09:35:23.304282+00	0
+2900	0	2	0	10	0	0	3	2	2026-07-06 09:35:23.313475+00	0
+2901	0	1	0	10	0	0	5	3	2026-07-06 09:35:23.319614+00	0
+2902	0	1	0	10	0	0	6	1	2026-07-06 09:36:23.290841+00	0
+2903	0	2	0	10	0	0	3	2	2026-07-06 09:36:23.298447+00	0
+2904	0	1	0	10	0	0	5	3	2026-07-06 09:36:23.304439+00	0
+2905	0	1	0	10	0	0	6	1	2026-07-06 09:37:23.285457+00	0
+2906	0	2	0	10	0	0	3	2	2026-07-06 09:37:23.294243+00	0
+2907	0	1	0	10	0	0	5	3	2026-07-06 09:37:23.300218+00	0
+2908	0	1	0	10	0	0	6	1	2026-07-06 09:38:23.27987+00	0
+2909	0	2	0	10	0	0	3	2	2026-07-06 09:38:23.286609+00	0
+2910	0	1	0	10	0	0	5	3	2026-07-06 09:38:23.291326+00	0
+2911	0	1	0	10	0	0	6	1	2026-07-06 09:39:23.277648+00	0
+2912	0	2	0	10	0	0	3	2	2026-07-06 09:39:23.284442+00	0
+2913	0	1	0	10	0	0	5	3	2026-07-06 09:39:23.289024+00	0
+2914	0	1	0	10	0	0	6	1	2026-07-06 09:40:23.270352+00	0
+2915	0	2	0	10	0	0	3	2	2026-07-06 09:40:23.278743+00	0
+2916	0	1	0	10	0	0	5	3	2026-07-06 09:40:23.283973+00	0
+2917	0	1	0	10	0	0	6	1	2026-07-06 09:41:23.266545+00	0
+2918	0	2	0	10	0	0	3	2	2026-07-06 09:41:23.273646+00	0
+2919	0	1	0	10	0	0	5	3	2026-07-06 09:41:23.278364+00	0
+2920	0	1	0	10	0	0	6	1	2026-07-06 09:42:23.254757+00	0
+2921	0	2	0	10	0	0	3	2	2026-07-06 09:42:23.263344+00	0
+2922	0	1	0	10	0	0	5	3	2026-07-06 09:42:23.268652+00	0
+2923	0	1	0	10	0	0	6	1	2026-07-06 09:43:23.254861+00	0
+2924	0	2	0	10	0	0	3	2	2026-07-06 09:43:23.262072+00	0
+2925	0	1	0	10	0	0	5	3	2026-07-06 09:43:23.269073+00	0
+2926	0	1	0	10	0	0	6	1	2026-07-06 09:44:23.261319+00	0
+2927	0	2	0	10	0	0	3	2	2026-07-06 09:44:23.27216+00	0
+2928	0	1	0	10	0	0	5	3	2026-07-06 09:44:23.278507+00	0
+2929	0	1	0	10	0	0	6	1	2026-07-06 09:45:23.246095+00	0
+2930	0	2	0	10	0	0	3	2	2026-07-06 09:45:23.25557+00	0
+2931	0	1	0	10	0	0	5	3	2026-07-06 09:45:23.26351+00	0
+2932	0	1	0	10	0	0	6	1	2026-07-06 09:46:23.243383+00	0
+2933	0	2	0	10	0	0	3	2	2026-07-06 09:46:23.250527+00	0
+2934	0	1	0	10	0	0	5	3	2026-07-06 09:46:23.257632+00	0
+2935	0	1	0	10	0	0	6	1	2026-07-06 09:47:23.24247+00	0
+2936	0	2	0	10	0	0	3	2	2026-07-06 09:47:23.255641+00	0
+2937	0	1	0	10	0	0	5	3	2026-07-06 09:47:23.266673+00	0
+2938	0	1	0	10	0	0	6	1	2026-07-06 09:48:23.234034+00	0
+2939	0	2	0	10	0	0	3	2	2026-07-06 09:48:23.245315+00	0
+2940	0	1	0	10	0	0	5	3	2026-07-06 09:48:23.256004+00	0
+2941	0	1	0	10	0	0	6	1	2026-07-06 09:49:23.234329+00	0
+2942	0	2	0	10	0	0	3	2	2026-07-06 09:49:23.252937+00	0
+2943	0	1	0	10	0	0	5	3	2026-07-06 09:49:23.271746+00	0
+2944	0	1	0	10	0	0	6	1	2026-07-06 09:50:23.226771+00	0
+2945	0	2	0	10	0	0	3	2	2026-07-06 09:50:23.249432+00	0
+2946	0	1	0	10	0	0	5	3	2026-07-06 09:50:23.265869+00	0
+2947	0	1	0	10	0	0	6	1	2026-07-06 09:51:23.19789+00	0
+2948	0	2	0	10	0	0	3	2	2026-07-06 09:51:23.20907+00	0
+2949	0	1	0	10	0	0	5	3	2026-07-06 09:51:23.212667+00	0
+2950	0	1	0	10	0	0	6	1	2026-07-06 09:52:23.182851+00	0
+2951	0	2	0	10	0	0	3	2	2026-07-06 09:52:23.189513+00	0
+2952	0	1	0	10	0	0	5	3	2026-07-06 09:52:23.193526+00	0
+2953	0	1	0	10	0	0	6	1	2026-07-06 09:53:23.175676+00	0
+2954	0	2	0	10	0	0	3	2	2026-07-06 09:53:23.18264+00	0
+2955	0	1	0	10	0	0	5	3	2026-07-06 09:53:23.187889+00	0
+2956	0	1	0	10	0	0	6	1	2026-07-06 09:54:23.162909+00	0
+2957	0	2	0	10	0	0	3	2	2026-07-06 09:54:23.170369+00	0
+2958	0	1	0	10	0	0	5	3	2026-07-06 09:54:23.175237+00	0
+2959	0	1	0	10	0	0	6	1	2026-07-06 09:55:23.159306+00	0
+2960	0	2	0	10	0	0	3	2	2026-07-06 09:55:23.169667+00	0
+2961	0	1	0	10	0	0	5	3	2026-07-06 09:55:23.174972+00	0
+2962	0	1	0	10	0	0	6	1	2026-07-06 09:56:23.141539+00	0
+2963	0	2	0	10	0	0	3	2	2026-07-06 09:56:23.150612+00	0
+2964	0	1	0	10	0	0	5	3	2026-07-06 09:56:23.156928+00	0
+2965	0	1	0	10	0	0	6	1	2026-07-06 09:57:23.134925+00	0
+2966	0	2	0	10	0	0	3	2	2026-07-06 09:57:23.148722+00	0
+2967	0	1	0	10	0	0	5	3	2026-07-06 09:57:23.158869+00	0
+2968	0	1	0	10	0	0	6	1	2026-07-06 09:58:23.120714+00	0
+2969	0	2	0	10	0	0	3	2	2026-07-06 09:58:23.12888+00	0
+2970	0	1	0	10	0	0	5	3	2026-07-06 09:58:23.13337+00	0
+2971	0	1	0	10	0	0	6	1	2026-07-06 09:59:23.111667+00	0
+2972	0	2	0	10	0	0	3	2	2026-07-06 09:59:23.12095+00	0
+2973	0	1	0	10	0	0	5	3	2026-07-06 09:59:23.127594+00	0
+2974	0	1	0	10	0	0	6	1	2026-07-06 10:00:23.103404+00	0
+2975	0	2	0	10	0	0	3	2	2026-07-06 10:00:23.114613+00	0
+2976	0	1	0	10	0	0	5	3	2026-07-06 10:00:23.126255+00	0
+2977	0	1	0	10	0	0	6	1	2026-07-06 10:01:23.118417+00	0
+2978	0	2	0	10	0	0	3	2	2026-07-06 10:01:23.145858+00	0
+2979	0	1	0	10	0	0	5	3	2026-07-06 10:01:23.174444+00	0
+2980	0	1	0	10	0	0	6	1	2026-07-06 10:02:23.087938+00	0
+2981	0	2	0	10	0	0	3	2	2026-07-06 10:02:23.096+00	0
+2982	0	1	0	10	0	0	5	3	2026-07-06 10:02:23.100869+00	0
+2983	0	1	0	10	0	0	6	1	2026-07-06 10:03:23.071027+00	0
+2984	0	2	0	10	0	0	3	2	2026-07-06 10:03:23.078153+00	0
+2985	0	1	0	10	0	0	5	3	2026-07-06 10:03:23.082079+00	0
+2986	0	1	0	10	0	0	6	1	2026-07-06 10:04:23.062044+00	0
+2987	0	2	0	10	0	0	3	2	2026-07-06 10:04:23.069902+00	0
+2988	0	1	0	10	0	0	5	3	2026-07-06 10:04:23.074598+00	0
+2989	0	1	0	10	0	0	6	1	2026-07-06 10:05:23.049752+00	0
+2990	0	2	0	10	0	0	3	2	2026-07-06 10:05:23.058929+00	0
+2991	0	1	0	10	0	0	5	3	2026-07-06 10:05:23.064183+00	0
+2992	0	1	0	10	0	0	6	1	2026-07-06 10:06:23.03898+00	0
+2993	0	2	0	10	0	0	3	2	2026-07-06 10:06:23.046066+00	0
+2994	0	1	0	10	0	0	5	3	2026-07-06 10:06:23.051258+00	0
+2995	0	1	0	10	0	0	6	1	2026-07-06 10:07:23.030886+00	0
+2996	0	2	0	10	0	0	3	2	2026-07-06 10:07:23.037291+00	0
+2997	0	1	0	10	0	0	5	3	2026-07-06 10:07:23.040728+00	0
+2998	0	1	0	10	0	0	6	1	2026-07-06 10:08:23.026509+00	0
+2999	0	2	0	10	0	0	3	2	2026-07-06 10:08:23.031668+00	0
+3000	0	1	0	10	0	0	5	3	2026-07-06 10:08:23.035963+00	0
+3001	0	1	0	10	0	0	6	1	2026-07-06 10:09:23.01869+00	0
+3002	0	2	0	10	0	0	3	2	2026-07-06 10:09:23.024707+00	0
+3003	0	1	0	10	0	0	5	3	2026-07-06 10:09:23.029742+00	0
+3004	0	1	0	10	0	0	6	1	2026-07-06 10:10:23.012963+00	0
+3005	0	2	0	10	0	0	3	2	2026-07-06 10:10:23.020988+00	0
+3006	0	1	0	10	0	0	5	3	2026-07-06 10:10:23.026378+00	0
+3007	0	1	0	10	0	0	6	1	2026-07-06 10:11:23.013413+00	0
+3008	0	2	0	10	0	0	3	2	2026-07-06 10:11:23.022962+00	0
+3009	0	1	0	10	0	0	5	3	2026-07-06 10:11:23.030046+00	0
+3010	0	1	0	10	0	0	6	1	2026-07-06 10:12:23.00114+00	0
+3011	0	2	0	10	0	0	3	2	2026-07-06 10:12:23.013009+00	0
+3012	0	1	0	10	0	0	5	3	2026-07-06 10:12:23.023069+00	0
+3013	0	1	0	10	0	0	6	1	2026-07-06 10:13:22.993405+00	0
+3014	0	2	0	10	0	0	3	2	2026-07-06 10:13:23.001791+00	0
+3015	0	1	0	10	0	0	5	3	2026-07-06 10:13:23.009108+00	0
+3016	0	1	0	10	0	0	6	1	2026-07-06 10:14:22.990031+00	0
+3017	0	2	0	10	0	0	3	2	2026-07-06 10:14:22.998701+00	0
+3018	0	1	0	10	0	0	5	3	2026-07-06 10:14:23.004263+00	0
+3019	0	1	0	10	0	0	6	1	2026-07-06 10:15:22.977305+00	0
+3020	0	2	0	10	0	0	3	2	2026-07-06 10:15:22.984474+00	0
+3021	0	1	0	10	0	0	5	3	2026-07-06 10:15:22.990728+00	0
+3022	0	1	0	10	0	0	6	1	2026-07-06 10:16:22.977393+00	0
+3023	0	2	0	10	0	0	3	2	2026-07-06 10:16:22.989387+00	0
+3024	0	1	0	10	0	0	5	3	2026-07-06 10:16:22.999982+00	0
+3025	0	1	0	10	0	0	6	1	2026-07-06 10:17:22.969021+00	0
+3026	0	2	0	10	0	0	3	2	2026-07-06 10:17:22.98219+00	0
+3027	0	1	0	10	0	0	5	3	2026-07-06 10:17:22.996478+00	0
+3028	0	1	0	10	0	0	6	1	2026-07-06 10:18:22.961225+00	0
+3029	0	2	0	10	0	0	3	2	2026-07-06 10:18:22.970795+00	0
+3030	0	1	0	10	0	0	5	3	2026-07-06 10:18:22.978897+00	0
+3031	0	1	0	10	0	0	6	1	2026-07-06 10:19:22.951333+00	0
+3032	0	2	0	10	0	0	3	2	2026-07-06 10:19:22.958779+00	0
+3033	0	1	0	10	0	0	5	3	2026-07-06 10:19:22.965849+00	0
+3034	0	1	0	10	0	0	6	1	2026-07-06 10:20:22.946303+00	0
+3035	0	2	0	10	0	0	3	2	2026-07-06 10:20:22.953746+00	0
+3036	0	1	0	10	0	0	5	3	2026-07-06 10:20:22.961842+00	0
+3037	0	1	0	10	0	0	6	1	2026-07-06 10:21:22.940048+00	0
+3038	0	2	0	10	0	0	3	2	2026-07-06 10:21:22.950156+00	0
+3039	0	1	0	10	0	0	5	3	2026-07-06 10:21:22.960415+00	0
+3040	0	1	0	10	0	0	6	1	2026-07-06 10:22:22.933017+00	0
+3041	0	2	0	10	0	0	3	2	2026-07-06 10:22:22.943576+00	0
+3042	0	1	0	10	0	0	5	3	2026-07-06 10:22:22.952408+00	0
+3043	0	1	0	10	0	0	6	1	2026-07-06 10:23:22.934803+00	0
+3044	0	2	0	10	0	0	3	2	2026-07-06 10:23:22.941552+00	0
+3045	0	1	0	10	0	0	5	3	2026-07-06 10:23:22.946564+00	0
+3046	0	1	0	10	0	0	6	1	2026-07-06 10:24:22.923082+00	0
+3047	0	2	0	10	0	0	3	2	2026-07-06 10:24:22.935085+00	0
+3048	0	1	0	10	0	0	5	3	2026-07-06 10:24:22.946971+00	0
+3049	0	1	0	10	0	0	6	1	2026-07-06 10:25:22.912529+00	0
+3050	0	2	0	10	0	0	3	2	2026-07-06 10:25:22.920503+00	0
+3051	0	1	0	10	0	0	5	3	2026-07-06 10:25:22.928183+00	0
+3052	0	1	0	10	0	0	6	1	2026-07-06 10:26:22.907814+00	0
+3053	0	2	0	10	0	0	3	2	2026-07-06 10:26:22.917619+00	0
+3054	0	1	0	10	0	0	5	3	2026-07-06 10:26:22.926454+00	0
+3055	0	1	0	10	0	0	6	1	2026-07-06 10:27:22.901906+00	0
+3056	0	2	0	10	0	0	3	2	2026-07-06 10:27:22.909061+00	0
+3057	0	1	0	10	0	0	5	3	2026-07-06 10:27:22.913539+00	0
+3058	0	1	0	10	0	0	6	1	2026-07-06 10:28:22.89318+00	0
+3059	0	2	0	10	0	0	3	2	2026-07-06 10:28:22.900519+00	0
+3060	0	1	0	10	0	0	5	3	2026-07-06 10:28:22.90458+00	0
+3061	0	1	0	10	0	0	6	1	2026-07-06 10:29:22.887157+00	0
+3062	0	2	0	10	0	0	3	2	2026-07-06 10:29:22.891256+00	0
+3063	0	1	0	10	0	0	5	3	2026-07-06 10:29:22.896019+00	0
+3064	0	1	0	10	0	0	6	1	2026-07-06 10:30:22.88263+00	0
+3065	0	2	0	10	0	0	3	2	2026-07-06 10:30:22.888175+00	0
+3066	0	1	0	10	0	0	5	3	2026-07-06 10:30:22.893544+00	0
+3067	0	1	0	10	0	0	6	1	2026-07-06 10:31:22.885332+00	0
+3068	0	2	0	10	0	0	3	2	2026-07-06 10:31:22.894281+00	0
+3069	0	1	0	10	0	0	5	3	2026-07-06 10:31:22.89974+00	0
+3070	0	1	0	10	0	0	6	1	2026-07-06 10:32:22.872516+00	0
+3071	0	2	0	10	0	0	3	2	2026-07-06 10:32:22.879593+00	0
+3072	0	1	0	10	0	0	5	3	2026-07-06 10:32:22.884133+00	0
+3073	0	1	0	10	0	0	6	1	2026-07-06 10:33:22.872737+00	0
+3074	0	2	0	10	0	0	3	2	2026-07-06 10:33:22.888528+00	0
+3075	0	1	0	10	0	0	5	3	2026-07-06 10:33:22.894953+00	0
+3076	0	1	0	10	0	0	6	1	2026-07-06 10:34:22.861915+00	0
+3077	0	2	0	10	0	0	3	2	2026-07-06 10:34:22.869898+00	0
+3078	0	1	0	10	0	0	5	3	2026-07-06 10:34:22.877621+00	0
+3079	0	1	0	10	0	0	6	1	2026-07-06 10:35:22.857159+00	0
+3080	0	2	0	10	0	0	3	2	2026-07-06 10:35:22.865512+00	0
+3081	0	1	0	10	0	0	5	3	2026-07-06 10:35:22.870749+00	0
+3082	0	1	0	10	0	0	6	1	2026-07-06 10:36:22.85275+00	0
+3083	0	2	0	10	0	0	3	2	2026-07-06 10:36:22.859698+00	0
+3084	0	1	0	10	0	0	5	3	2026-07-06 10:36:22.864025+00	0
+3085	0	1	0	10	0	0	6	1	2026-07-06 10:37:22.846718+00	0
+3086	0	2	0	10	0	0	3	2	2026-07-06 10:37:22.853928+00	0
+3087	0	1	0	10	0	0	5	3	2026-07-06 10:37:22.85783+00	0
+3088	0	1	0	10	0	0	6	1	2026-07-06 10:38:22.843461+00	0
+3089	0	2	0	10	0	0	3	2	2026-07-06 10:38:22.85012+00	0
+3090	0	1	0	10	0	0	5	3	2026-07-06 10:38:22.854607+00	0
+3091	0	1	0	10	0	0	6	1	2026-07-06 10:39:22.837943+00	0
+3092	0	2	0	10	0	0	3	2	2026-07-06 10:39:22.846426+00	0
+3093	0	1	0	10	0	0	5	3	2026-07-06 10:39:22.850323+00	0
+3094	0	1	0	10	0	0	6	1	2026-07-06 10:40:22.831825+00	0
+3095	0	2	0	10	0	0	3	2	2026-07-06 10:40:22.838811+00	0
+3096	0	1	0	10	0	0	5	3	2026-07-06 10:40:22.843213+00	0
+3097	0	1	0	10	0	0	6	1	2026-07-06 10:41:22.825303+00	0
+3098	0	2	0	10	0	0	3	2	2026-07-06 10:41:22.830361+00	0
+3099	0	1	0	10	0	0	5	3	2026-07-06 10:41:22.834322+00	0
+3100	0	1	0	10	0	0	6	1	2026-07-06 10:42:22.823162+00	0
+3101	0	2	0	10	0	0	3	2	2026-07-06 10:42:22.827983+00	0
+3102	0	1	0	10	0	0	5	3	2026-07-06 10:42:22.831965+00	0
+3103	0	1	0	10	0	0	6	1	2026-07-06 10:43:22.816134+00	0
+3104	0	2	0	10	0	0	3	2	2026-07-06 10:43:22.823104+00	0
+3105	0	1	0	10	0	0	5	3	2026-07-06 10:43:22.827157+00	0
+3106	0	1	0	10	0	0	6	1	2026-07-06 10:44:22.813371+00	0
+3107	0	2	0	10	0	0	3	2	2026-07-06 10:44:22.823162+00	0
+3108	0	1	0	10	0	0	5	3	2026-07-06 10:44:22.839766+00	0
+3109	0	1	0	10	0	0	6	1	2026-07-06 10:45:22.806483+00	0
+3110	0	2	0	10	0	0	3	2	2026-07-06 10:45:22.814567+00	0
+3111	0	1	0	10	0	0	5	3	2026-07-06 10:45:22.819516+00	0
+3112	0	1	0	10	0	0	6	1	2026-07-06 10:46:22.798319+00	0
+3113	0	2	0	10	0	0	3	2	2026-07-06 10:46:22.805269+00	0
+3114	0	1	0	10	0	0	5	3	2026-07-06 10:46:22.808765+00	0
+3115	0	1	0	10	0	0	6	1	2026-07-06 10:47:22.797551+00	0
+3116	0	2	0	10	0	0	3	2	2026-07-06 10:47:22.804938+00	0
+3117	0	1	0	10	0	0	5	3	2026-07-06 10:47:22.809108+00	0
+3118	0	1	0	10	0	0	6	1	2026-07-06 10:48:22.787507+00	0
+3119	0	2	0	10	0	0	3	2	2026-07-06 10:48:22.793884+00	0
+3120	0	1	0	10	0	0	5	3	2026-07-06 10:48:22.799047+00	0
+3121	0	1	0	10	0	0	6	1	2026-07-06 10:49:22.787538+00	0
+3122	0	2	0	10	0	0	3	2	2026-07-06 10:49:22.796124+00	0
+3123	0	1	0	10	0	0	5	3	2026-07-06 10:49:22.800948+00	0
+3124	0	1	0	10	0	0	6	1	2026-07-06 10:50:22.784188+00	0
+3125	0	2	0	10	0	0	3	2	2026-07-06 10:50:22.793+00	0
+3126	0	1	0	10	0	0	5	3	2026-07-06 10:50:22.798701+00	0
+3127	0	1	0	10	0	0	6	1	2026-07-06 10:51:22.77639+00	0
+3128	0	2	0	10	0	0	3	2	2026-07-06 10:51:22.785377+00	0
+3129	0	1	0	10	0	0	5	3	2026-07-06 10:51:22.789714+00	0
+3130	0	1	0	10	0	0	6	1	2026-07-06 10:52:22.77718+00	0
+3131	0	2	0	10	0	0	3	2	2026-07-06 10:52:22.787066+00	0
+3132	0	1	0	10	0	0	5	3	2026-07-06 10:52:22.793266+00	0
+3133	0	1	0	10	0	0	6	1	2026-07-06 10:53:22.767186+00	0
+3134	0	2	0	10	0	0	3	2	2026-07-06 10:53:22.774301+00	0
+3135	0	1	0	10	0	0	5	3	2026-07-06 10:53:22.77918+00	0
+3136	0	1	0	10	0	0	6	1	2026-07-06 10:54:22.760571+00	0
+3137	0	2	0	10	0	0	3	2	2026-07-06 10:54:22.765204+00	0
+3138	0	1	0	10	0	0	5	3	2026-07-06 10:54:22.769356+00	0
+3139	0	1	0	10	0	0	6	1	2026-07-06 10:55:22.754207+00	0
+3140	0	2	0	10	0	0	3	2	2026-07-06 10:55:22.7621+00	0
+3141	0	1	0	10	0	0	5	3	2026-07-06 10:55:22.766284+00	0
+3142	0	1	0	10	0	0	6	1	2026-07-06 10:56:22.750991+00	0
+3143	0	2	0	10	0	0	3	2	2026-07-06 10:56:22.757863+00	0
+3144	0	1	0	10	0	0	5	3	2026-07-06 10:56:22.763616+00	0
+3145	0	1	0	10	0	0	6	1	2026-07-06 10:57:22.74465+00	0
+3146	0	2	0	10	0	0	3	2	2026-07-06 10:57:22.752238+00	0
+3147	0	1	0	10	0	0	5	3	2026-07-06 10:57:22.757092+00	0
+3148	0	1	0	10	0	0	6	1	2026-07-06 10:58:22.742251+00	0
+3149	0	2	0	10	0	0	3	2	2026-07-06 10:58:22.750118+00	0
+3150	0	1	0	10	0	0	5	3	2026-07-06 10:58:22.753936+00	0
+3151	0	1	0	10	0	0	6	1	2026-07-06 10:59:22.734884+00	0
+3152	0	2	0	10	0	0	3	2	2026-07-06 10:59:22.741534+00	0
+3153	0	1	0	10	0	0	5	3	2026-07-06 10:59:22.745841+00	0
+3154	0	1	0	10	0	0	6	1	2026-07-06 11:00:22.732967+00	0
+3155	0	2	0	10	0	0	3	2	2026-07-06 11:00:22.740491+00	0
+3156	0	1	0	10	0	0	5	3	2026-07-06 11:00:22.745896+00	0
+3157	0	1	0	10	0	0	6	1	2026-07-06 11:01:22.72685+00	0
+3158	0	2	0	10	0	0	3	2	2026-07-06 11:01:22.73507+00	0
+3159	0	1	0	10	0	0	5	3	2026-07-06 11:01:22.739548+00	0
+3160	0	1	0	10	0	0	6	1	2026-07-06 11:02:22.722543+00	0
+3161	0	2	0	10	0	0	3	2	2026-07-06 11:02:22.727509+00	0
+3162	0	1	0	10	0	0	5	3	2026-07-06 11:02:22.734755+00	0
+3163	0	1	0	10	0	0	6	1	2026-07-06 11:03:22.716263+00	0
+3164	0	2	0	10	0	0	3	2	2026-07-06 11:03:22.722541+00	0
+3165	0	1	0	10	0	0	5	3	2026-07-06 11:03:22.730782+00	0
+3166	0	1	0	10	0	0	6	1	2026-07-06 11:04:22.712015+00	0
+3167	0	2	0	10	0	0	3	2	2026-07-06 11:04:22.718751+00	0
+3168	0	1	0	10	0	0	5	3	2026-07-06 11:04:22.722135+00	0
+3169	0	1	0	10	0	0	6	1	2026-07-06 11:05:22.706116+00	0
+3170	0	2	0	10	0	0	3	2	2026-07-06 11:05:22.714869+00	0
+3171	0	1	0	10	0	0	5	3	2026-07-06 11:05:22.719918+00	0
+3172	0	1	0	10	0	0	6	1	2026-07-06 11:06:22.696899+00	0
+3173	0	2	0	10	0	0	3	2	2026-07-06 11:06:22.703269+00	0
+3174	0	1	0	10	0	0	5	3	2026-07-06 11:06:22.70839+00	0
+3175	0	1	0	10	0	0	6	1	2026-07-06 11:07:22.703012+00	0
+3176	0	2	0	10	0	0	3	2	2026-07-06 11:07:22.711329+00	0
+3177	0	1	0	10	0	0	5	3	2026-07-06 11:07:22.715692+00	0
+3178	0	1	0	10	0	0	6	1	2026-07-06 11:08:22.695625+00	0
+3179	0	2	0	10	0	0	3	2	2026-07-06 11:08:22.701016+00	0
+3180	0	1	0	10	0	0	5	3	2026-07-06 11:08:22.705558+00	0
+3181	0	1	0	10	0	0	6	1	2026-07-06 11:09:22.687518+00	0
+3182	0	2	0	10	0	0	3	2	2026-07-06 11:09:22.69527+00	0
+3183	0	1	0	10	0	0	5	3	2026-07-06 11:09:22.699665+00	0
+3184	0	1	0	10	0	0	6	1	2026-07-06 11:10:22.684368+00	0
+3185	0	2	0	10	0	0	3	2	2026-07-06 11:10:22.692959+00	0
+3186	0	1	0	10	0	0	5	3	2026-07-06 11:10:22.698202+00	0
+3187	0	1	0	10	0	0	6	1	2026-07-06 11:11:22.677812+00	0
+3188	0	2	0	10	0	0	3	2	2026-07-06 11:11:22.684758+00	0
+3189	0	1	0	10	0	0	5	3	2026-07-06 11:11:22.688465+00	0
+3190	0	1	0	10	0	0	6	1	2026-07-06 11:12:22.671693+00	0
+3191	0	2	0	10	0	0	3	2	2026-07-06 11:12:22.677322+00	0
+3192	0	1	0	10	0	0	5	3	2026-07-06 11:12:22.680825+00	0
+3193	0	1	0	10	0	0	6	1	2026-07-06 11:13:22.666737+00	0
+3194	0	2	0	10	0	0	3	2	2026-07-06 11:13:22.675436+00	0
+3195	0	1	0	10	0	0	5	3	2026-07-06 11:13:22.680509+00	0
+3196	0	1	0	10	0	0	6	1	2026-07-06 11:14:22.664809+00	0
+3197	0	2	0	10	0	0	3	2	2026-07-06 11:14:22.670712+00	0
+3198	0	1	0	10	0	0	5	3	2026-07-06 11:14:22.675532+00	0
+3199	0	1	0	10	0	0	6	1	2026-07-06 11:15:22.658013+00	0
+3200	0	2	0	10	0	0	3	2	2026-07-06 11:15:22.666035+00	0
+3201	0	1	0	10	0	0	5	3	2026-07-06 11:15:22.671668+00	0
+3202	0	1	0	10	0	0	6	1	2026-07-06 11:16:22.653518+00	0
+3203	0	2	0	10	0	0	3	2	2026-07-06 11:16:22.664262+00	0
+3204	0	1	0	10	0	0	5	3	2026-07-06 11:16:22.671493+00	0
+3205	0	1	0	10	0	0	6	1	2026-07-06 11:17:22.646454+00	0
+3206	0	2	0	10	0	0	3	2	2026-07-06 11:17:22.652096+00	0
+3207	0	1	0	10	0	0	5	3	2026-07-06 11:17:22.656189+00	0
+3208	0	1	0	10	0	0	6	1	2026-07-06 11:18:22.640907+00	0
+3209	0	2	0	10	0	0	3	2	2026-07-06 11:18:22.647357+00	0
+3210	0	1	0	10	0	0	5	3	2026-07-06 11:18:22.651675+00	0
+3211	0	1	0	10	0	0	6	1	2026-07-06 11:19:22.640303+00	0
+3212	0	2	0	10	0	0	3	2	2026-07-06 11:19:22.645549+00	0
+3213	0	1	0	10	0	0	5	3	2026-07-06 11:19:22.648762+00	0
+3214	0	1	0	10	0	0	6	1	2026-07-06 11:20:22.632238+00	0
+3215	0	2	0	10	0	0	3	2	2026-07-06 11:20:22.638341+00	0
+3216	0	1	0	10	0	0	5	3	2026-07-06 11:20:22.642689+00	0
+3217	0	1	0	10	0	0	6	1	2026-07-06 11:21:22.628142+00	0
+3218	0	2	0	10	0	0	3	2	2026-07-06 11:21:22.635803+00	0
+3219	0	1	0	10	0	0	5	3	2026-07-06 11:21:22.639596+00	0
+3220	0	1	0	10	0	0	6	1	2026-07-06 11:22:22.625428+00	0
+3221	0	2	0	10	0	0	3	2	2026-07-06 11:22:22.630548+00	0
+3222	0	1	0	10	0	0	5	3	2026-07-06 11:22:22.635543+00	0
+3223	0	1	0	10	0	0	6	1	2026-07-06 11:23:22.626168+00	0
+3224	0	2	0	10	0	0	3	2	2026-07-06 11:23:22.631035+00	0
+3225	0	1	0	10	0	0	5	3	2026-07-06 11:23:22.635177+00	0
+3226	0	1	0	10	0	0	6	1	2026-07-06 11:24:22.620941+00	0
+3227	0	2	0	10	0	0	3	2	2026-07-06 11:24:22.627492+00	0
+3228	0	1	0	10	0	0	5	3	2026-07-06 11:24:22.633017+00	0
+3229	0	1	0	10	0	0	6	1	2026-07-06 11:25:22.609016+00	0
+3230	0	2	0	10	0	0	3	2	2026-07-06 11:25:22.614288+00	0
+3231	0	1	0	10	0	0	5	3	2026-07-06 11:25:22.619312+00	0
+3232	0	1	0	10	0	0	6	1	2026-07-06 11:26:22.607893+00	0
+3233	0	2	0	10	0	0	3	2	2026-07-06 11:26:22.619526+00	0
+3234	0	1	0	10	0	0	5	3	2026-07-06 11:26:22.626282+00	0
+3235	0	1	0	10	0	0	6	1	2026-07-06 11:27:22.600425+00	0
+3236	0	2	0	10	0	0	3	2	2026-07-06 11:27:22.604942+00	0
+3237	0	1	0	10	0	0	5	3	2026-07-06 11:27:22.608636+00	0
+3238	0	1	0	10	0	0	6	1	2026-07-06 11:28:22.592633+00	0
+3239	0	2	0	10	0	0	3	2	2026-07-06 11:28:22.600428+00	0
+3240	0	1	0	10	0	0	5	3	2026-07-06 11:28:22.605519+00	0
+3241	0	1	0	10	0	0	6	1	2026-07-06 11:29:22.58683+00	0
+3242	0	2	0	10	0	0	3	2	2026-07-06 11:29:22.594112+00	0
+3243	0	1	0	10	0	0	5	3	2026-07-06 11:29:22.597693+00	0
+3244	0	1	0	10	0	0	6	1	2026-07-06 11:30:22.579807+00	0
+3245	0	2	0	10	0	0	3	2	2026-07-06 11:30:22.587853+00	0
+3246	0	1	0	10	0	0	5	3	2026-07-06 11:30:22.592432+00	0
+3247	0	1	0	10	0	0	6	1	2026-07-06 11:31:22.574641+00	0
+3248	0	2	0	10	0	0	3	2	2026-07-06 11:31:22.580845+00	0
+3249	0	1	0	10	0	0	5	3	2026-07-06 11:31:22.584748+00	0
+3250	0	1	0	10	0	0	6	1	2026-07-06 11:32:22.570638+00	0
+3251	0	2	0	10	0	0	3	2	2026-07-06 11:32:22.577892+00	0
+3252	0	1	0	10	0	0	5	3	2026-07-06 11:32:22.582292+00	0
+3253	0	1	0	10	0	0	6	1	2026-07-06 11:33:22.565472+00	0
+3254	0	2	0	10	0	0	3	2	2026-07-06 11:33:22.573173+00	0
+3255	0	1	0	10	0	0	5	3	2026-07-06 11:33:22.577378+00	0
+3256	0	1	0	10	0	0	6	1	2026-07-06 11:34:22.558822+00	0
+3257	0	2	0	10	0	0	3	2	2026-07-06 11:34:22.565475+00	0
+3258	0	1	0	10	0	0	5	3	2026-07-06 11:34:22.569215+00	0
+3259	0	1	0	10	0	0	6	1	2026-07-06 11:35:22.550393+00	0
+3260	0	2	0	10	0	0	3	2	2026-07-06 11:35:22.558105+00	0
+3261	0	1	0	10	0	0	5	3	2026-07-06 11:35:22.562679+00	0
+3262	0	1	0	10	0	0	6	1	2026-07-06 11:36:22.543837+00	0
+3263	0	2	0	10	0	0	3	2	2026-07-06 11:36:22.549704+00	0
+3264	0	1	0	10	0	0	5	3	2026-07-06 11:36:22.553175+00	0
+3265	0	1	0	10	0	0	6	1	2026-07-06 11:37:22.544717+00	0
+3266	0	2	0	10	0	0	3	2	2026-07-06 11:37:22.552152+00	0
+3267	0	1	0	10	0	0	5	3	2026-07-06 11:37:22.555779+00	0
+3268	0	1	0	10	0	0	6	1	2026-07-06 11:38:22.535575+00	0
+3269	0	2	0	10	0	0	3	2	2026-07-06 11:38:22.542137+00	0
+3270	0	1	0	10	0	0	5	3	2026-07-06 11:38:22.545822+00	0
+3271	0	1	0	10	0	0	6	1	2026-07-06 11:39:22.528993+00	0
+3272	0	2	0	10	0	0	3	2	2026-07-06 11:39:22.535678+00	0
+3273	0	1	0	10	0	0	5	3	2026-07-06 11:39:22.53933+00	0
+3274	0	1	0	10	0	0	6	1	2026-07-06 11:40:22.525765+00	0
+3275	0	2	0	10	0	0	3	2	2026-07-06 11:40:22.534084+00	0
+3276	0	1	0	10	0	0	5	3	2026-07-06 11:40:22.538628+00	0
+3277	0	1	0	10	0	0	6	1	2026-07-06 11:41:22.519915+00	0
+3278	0	2	0	10	0	0	3	2	2026-07-06 11:41:22.526487+00	0
+3279	0	1	0	10	0	0	5	3	2026-07-06 11:41:22.530272+00	0
+3280	0	1	0	10	0	0	6	1	2026-07-06 11:42:22.511811+00	0
+3281	0	2	0	10	0	0	3	2	2026-07-06 11:42:22.51691+00	0
+3282	0	1	0	10	0	0	5	3	2026-07-06 11:42:22.521254+00	0
+3283	0	1	0	10	0	0	6	1	2026-07-06 11:43:22.51576+00	0
+3284	0	2	0	10	0	0	3	2	2026-07-06 11:43:22.523132+00	0
+3285	0	1	0	10	0	0	5	3	2026-07-06 11:43:22.527275+00	0
+3286	0	1	0	10	0	0	6	1	2026-07-06 11:44:22.500884+00	0
+3287	0	2	0	10	0	0	3	2	2026-07-06 11:44:22.507577+00	0
+3288	0	1	0	10	0	0	5	3	2026-07-06 11:44:22.512722+00	0
+3289	0	1	0	10	0	0	6	1	2026-07-06 11:45:22.494825+00	0
+3290	0	2	0	10	0	0	3	2	2026-07-06 11:45:22.504216+00	0
+3291	0	1	0	10	0	0	5	3	2026-07-06 11:45:22.509369+00	0
+3292	0	1	0	10	0	0	6	1	2026-07-06 11:46:22.489695+00	0
+3293	0	2	0	10	0	0	3	2	2026-07-06 11:46:22.498245+00	0
+3294	0	1	0	10	0	0	5	3	2026-07-06 11:46:22.506003+00	0
+3295	0	1	0	10	0	0	6	1	2026-07-06 11:47:22.483669+00	0
+3296	0	2	0	10	0	0	3	2	2026-07-06 11:47:22.491176+00	0
+3297	0	1	0	10	0	0	5	3	2026-07-06 11:47:22.496164+00	0
+3298	0	1	0	10	0	0	6	1	2026-07-06 11:48:22.475855+00	0
+3299	0	2	0	10	0	0	3	2	2026-07-06 11:48:22.483224+00	0
+3300	0	1	0	10	0	0	5	3	2026-07-06 11:48:22.487646+00	0
+3301	0	1	0	10	0	0	6	1	2026-07-06 11:49:22.470483+00	0
+3302	0	2	0	10	0	0	3	2	2026-07-06 11:49:22.476879+00	0
+3303	0	1	0	10	0	0	5	3	2026-07-06 11:49:22.480568+00	0
+3304	0	1	0	10	0	0	6	1	2026-07-06 11:50:22.466723+00	0
+3305	0	2	0	10	0	0	3	2	2026-07-06 11:50:22.474048+00	0
+3306	0	1	0	10	0	0	5	3	2026-07-06 11:50:22.478578+00	0
+3307	0	1	0	10	0	0	6	1	2026-07-06 11:51:22.462514+00	0
+3308	0	2	0	10	0	0	3	2	2026-07-06 11:51:22.468975+00	0
+3309	0	1	0	10	0	0	5	3	2026-07-06 11:51:22.472755+00	0
+3310	0	1	0	10	0	0	6	1	2026-07-06 11:52:22.453459+00	0
+3311	0	2	0	10	0	0	3	2	2026-07-06 11:52:22.460213+00	0
+3312	0	1	0	10	0	0	5	3	2026-07-06 11:52:22.465184+00	0
+3313	0	1	0	10	0	0	6	1	2026-07-06 11:53:22.446964+00	0
+3314	0	2	0	10	0	0	3	2	2026-07-06 11:53:22.453103+00	0
+3315	0	1	0	10	0	0	5	3	2026-07-06 11:53:22.456339+00	0
+3316	0	1	0	10	0	0	6	1	2026-07-06 11:54:22.441089+00	0
+3317	0	2	0	10	0	0	3	2	2026-07-06 11:54:22.447752+00	0
+3318	0	1	0	10	0	0	5	3	2026-07-06 11:54:22.45075+00	0
+3319	0	1	0	10	0	0	6	1	2026-07-06 11:55:22.4358+00	0
+3320	0	2	0	10	0	0	3	2	2026-07-06 11:55:22.443681+00	0
+3321	0	1	0	10	0	0	5	3	2026-07-06 11:55:22.446788+00	0
+3322	0	1	0	10	0	0	6	1	2026-07-06 11:56:22.431833+00	0
+3323	0	2	0	10	0	0	3	2	2026-07-06 11:56:22.438218+00	0
+3324	0	1	0	10	0	0	5	3	2026-07-06 11:56:22.442107+00	0
+3325	0	1	0	10	0	0	6	1	2026-07-06 11:57:22.423408+00	0
+3326	0	2	0	10	0	0	3	2	2026-07-06 11:57:22.429293+00	0
+3327	0	1	0	10	0	0	5	3	2026-07-06 11:57:22.432115+00	0
+3328	0	1	0	10	0	0	6	1	2026-07-06 11:58:22.424858+00	0
+3329	0	2	0	10	0	0	3	2	2026-07-06 11:58:22.432641+00	0
+3330	0	1	0	10	0	0	5	3	2026-07-06 11:58:22.436249+00	0
+3331	0	1	0	10	0	0	6	1	2026-07-06 11:59:22.414726+00	0
+3332	0	2	0	10	0	0	3	2	2026-07-06 11:59:22.421344+00	0
+3333	0	1	0	10	0	0	5	3	2026-07-06 11:59:22.425705+00	0
+3334	0	1	0	10	0	0	6	1	2026-07-06 12:00:22.407693+00	0
+3335	0	2	0	10	0	0	3	2	2026-07-06 12:00:22.413997+00	0
+3336	0	1	0	10	0	0	5	3	2026-07-06 12:00:22.418464+00	0
+3337	0	1	0	10	0	0	6	1	2026-07-06 12:01:22.404249+00	0
+3338	0	2	0	10	0	0	3	2	2026-07-06 12:01:22.411107+00	0
+3339	0	1	0	10	0	0	5	3	2026-07-06 12:01:22.415142+00	0
+3340	0	1	0	10	0	0	6	1	2026-07-06 12:02:22.400055+00	0
+3341	0	2	0	10	0	0	3	2	2026-07-06 12:02:22.405901+00	0
+3342	0	1	0	10	0	0	5	3	2026-07-06 12:02:22.408895+00	0
+3343	0	1	0	10	0	0	6	1	2026-07-06 12:03:22.399093+00	0
+3344	0	2	0	10	0	0	3	2	2026-07-06 12:03:22.406471+00	0
+3345	0	1	0	10	0	0	5	3	2026-07-06 12:03:22.411899+00	0
+3346	0	1	0	10	0	0	6	1	2026-07-06 12:04:22.38929+00	0
+3347	0	2	0	10	0	0	3	2	2026-07-06 12:04:22.396111+00	0
+3348	0	1	0	10	0	0	5	3	2026-07-06 12:04:22.400559+00	0
+3349	0	1	0	10	0	0	6	1	2026-07-06 12:05:22.382887+00	0
+3350	0	2	0	10	0	0	3	2	2026-07-06 12:05:22.389832+00	0
+3351	0	1	0	10	0	0	5	3	2026-07-06 12:05:22.394337+00	0
+3352	0	1	0	10	0	0	6	1	2026-07-06 12:06:22.380715+00	0
+3353	0	2	0	10	0	0	3	2	2026-07-06 12:06:22.387323+00	0
+3354	0	1	0	10	0	0	5	3	2026-07-06 12:06:22.391431+00	0
+3355	0	1	0	10	0	0	6	1	2026-07-06 12:07:22.377439+00	0
+3356	0	2	0	10	0	0	3	2	2026-07-06 12:07:22.383286+00	0
+3357	0	1	0	10	0	0	5	3	2026-07-06 12:07:22.387664+00	0
+3358	0	1	0	10	0	0	6	1	2026-07-06 12:08:22.368799+00	0
+3359	0	2	0	10	0	0	3	2	2026-07-06 12:08:22.37434+00	0
+3360	0	1	0	10	0	0	5	3	2026-07-06 12:08:22.378188+00	0
+3361	0	1	0	10	0	0	6	1	2026-07-06 12:09:22.363324+00	0
+3362	0	2	0	10	0	0	3	2	2026-07-06 12:09:22.367612+00	0
+3363	0	1	0	10	0	0	5	3	2026-07-06 12:09:22.371957+00	0
+3364	0	1	0	10	0	0	6	1	2026-07-06 12:10:22.358569+00	0
+3365	0	2	0	10	0	0	3	2	2026-07-06 12:10:22.366338+00	0
+3366	0	1	0	10	0	0	5	3	2026-07-06 12:10:22.371949+00	0
+3367	0	1	0	10	0	0	6	1	2026-07-06 12:11:22.356812+00	0
+3368	0	2	0	10	0	0	3	2	2026-07-06 12:11:22.36369+00	0
+3369	0	1	0	10	0	0	5	3	2026-07-06 12:11:22.367594+00	0
+3370	0	1	0	10	0	0	6	1	2026-07-06 12:12:22.349784+00	0
+3371	0	2	0	10	0	0	3	2	2026-07-06 12:12:22.353789+00	0
+3372	0	1	0	10	0	0	5	3	2026-07-06 12:12:22.357633+00	0
+3373	0	1	0	10	0	0	6	1	2026-07-06 12:13:22.346634+00	0
+3374	0	2	0	10	0	0	3	2	2026-07-06 12:13:22.354256+00	0
+3375	0	1	0	10	0	0	5	3	2026-07-06 12:13:22.358266+00	0
+3376	0	1	0	10	0	0	6	1	2026-07-06 12:14:22.340165+00	0
+3377	0	2	0	10	0	0	3	2	2026-07-06 12:14:22.346464+00	0
+3378	0	1	0	10	0	0	5	3	2026-07-06 12:14:22.350299+00	0
+3379	0	1	0	10	0	0	6	1	2026-07-06 12:15:22.336927+00	0
+3380	0	2	0	10	0	0	3	2	2026-07-06 12:15:22.34566+00	0
+3381	0	1	0	10	0	0	5	3	2026-07-06 12:15:22.348987+00	0
+3382	0	1	0	10	0	0	6	1	2026-07-06 12:16:22.332187+00	0
+3383	0	2	0	10	0	0	3	2	2026-07-06 12:16:22.338566+00	0
+3384	0	1	0	10	0	0	5	3	2026-07-06 12:16:22.341574+00	0
+3385	0	1	0	10	0	0	6	1	2026-07-06 12:17:22.331044+00	0
+3386	0	2	0	10	0	0	3	2	2026-07-06 12:17:22.338227+00	0
+3387	0	1	0	10	0	0	5	3	2026-07-06 12:17:22.343478+00	0
+3388	0	1	0	10	0	0	6	1	2026-07-06 12:18:22.326043+00	0
+3389	0	2	0	10	0	0	3	2	2026-07-06 12:18:22.332891+00	0
+3390	0	1	0	10	0	0	5	3	2026-07-06 12:18:22.336713+00	0
+3391	0	1	0	10	0	0	6	1	2026-07-06 12:19:22.317393+00	0
+3392	0	2	0	10	0	0	3	2	2026-07-06 12:19:22.324984+00	0
+3393	0	1	0	10	0	0	5	3	2026-07-06 12:19:22.32967+00	0
+3394	0	1	0	10	0	0	6	1	2026-07-06 12:20:22.312253+00	0
+3395	0	2	0	10	0	0	3	2	2026-07-06 12:20:22.320003+00	0
+3396	0	1	0	10	0	0	5	3	2026-07-06 12:20:22.324794+00	0
+3397	0	1	0	10	0	0	6	1	2026-07-06 12:21:22.310111+00	0
+3398	0	2	0	10	0	0	3	2	2026-07-06 12:21:22.316672+00	0
+3399	0	1	0	10	0	0	5	3	2026-07-06 12:21:22.320812+00	0
+3400	0	1	0	10	0	0	6	1	2026-07-06 12:22:22.307207+00	0
+3401	0	2	0	10	0	0	3	2	2026-07-06 12:22:22.314331+00	0
+3402	0	1	0	10	0	0	5	3	2026-07-06 12:22:22.31829+00	0
+3403	0	1	0	10	0	0	6	1	2026-07-06 12:23:22.300447+00	0
+3404	0	2	0	10	0	0	3	2	2026-07-06 12:23:22.306777+00	0
+3405	0	1	0	10	0	0	5	3	2026-07-06 12:23:22.310076+00	0
+3406	0	1	0	10	0	0	6	1	2026-07-06 12:24:22.297423+00	0
+3407	0	2	0	10	0	0	3	2	2026-07-06 12:24:22.301337+00	0
+3408	0	1	0	10	0	0	5	3	2026-07-06 12:24:22.304372+00	0
+3409	0	1	0	10	0	0	6	1	2026-07-06 12:25:22.292567+00	0
+3410	0	2	0	10	0	0	3	2	2026-07-06 12:25:22.299243+00	0
+3411	0	1	0	10	0	0	5	3	2026-07-06 12:25:22.304552+00	0
+3412	0	1	0	10	0	0	6	1	2026-07-06 12:26:22.289539+00	0
+3413	0	2	0	10	0	0	3	2	2026-07-06 12:26:22.296954+00	0
+3414	0	1	0	10	0	0	5	3	2026-07-06 12:26:22.301614+00	0
+3415	0	1	0	10	0	0	6	1	2026-07-06 12:27:22.286878+00	0
+3416	0	2	0	10	0	0	3	2	2026-07-06 12:27:22.29421+00	0
+3417	0	1	0	10	0	0	5	3	2026-07-06 12:27:22.298232+00	0
+3418	0	1	0	10	0	0	6	1	2026-07-06 12:28:22.282079+00	0
+3419	0	2	0	10	0	0	3	2	2026-07-06 12:28:22.289799+00	0
+3420	0	1	0	10	0	0	5	3	2026-07-06 12:28:22.293256+00	0
+3421	0	1	0	10	0	0	6	1	2026-07-06 12:29:22.277266+00	0
+3422	0	2	0	10	0	0	3	2	2026-07-06 12:29:22.285559+00	0
+3423	0	1	0	10	0	0	5	3	2026-07-06 12:29:22.292232+00	0
+3424	0	1	0	10	0	0	6	1	2026-07-06 12:30:22.276839+00	0
+3425	0	2	0	10	0	0	3	2	2026-07-06 12:30:22.287095+00	0
+3426	0	1	0	10	0	0	5	3	2026-07-06 12:30:22.293528+00	0
+3427	0	1	0	10	0	0	6	1	2026-07-06 12:31:22.271297+00	0
+3428	0	2	0	10	0	0	3	2	2026-07-06 12:31:22.281318+00	0
+3429	0	1	0	10	0	0	5	3	2026-07-06 12:31:22.287872+00	0
+3430	0	1	0	10	0	0	6	1	2026-07-06 12:32:22.268856+00	0
+3431	0	2	0	10	0	0	3	2	2026-07-06 12:32:22.274497+00	0
+3432	0	1	0	10	0	0	5	3	2026-07-06 12:32:22.279237+00	0
+3433	0	1	0	10	0	0	6	1	2026-07-06 12:33:22.262111+00	0
+3434	0	2	0	10	0	0	3	2	2026-07-06 12:33:22.271088+00	0
+3435	0	1	0	10	0	0	5	3	2026-07-06 12:33:22.276426+00	0
+3436	0	1	0	10	0	0	6	1	2026-07-06 12:34:22.25834+00	0
+3437	0	2	0	10	0	0	3	2	2026-07-06 12:34:22.265276+00	0
+3438	0	1	0	10	0	0	5	3	2026-07-06 12:34:22.270004+00	0
+3439	0	1	0	10	0	0	6	1	2026-07-06 12:35:22.249863+00	0
+3440	0	2	0	10	0	0	3	2	2026-07-06 12:35:22.256839+00	0
+3441	0	1	0	10	0	0	5	3	2026-07-06 12:35:22.260522+00	0
+3442	0	1	0	10	0	0	6	1	2026-07-06 12:36:22.250253+00	0
+3443	0	2	0	10	0	0	3	2	2026-07-06 12:36:22.258233+00	0
+3444	0	1	0	10	0	0	5	3	2026-07-06 12:36:22.2622+00	0
+3445	0	1	0	10	0	0	6	1	2026-07-06 12:37:22.240469+00	0
+3446	0	2	0	10	0	0	3	2	2026-07-06 12:37:22.248209+00	0
+3447	0	1	0	10	0	0	5	3	2026-07-06 12:37:22.256257+00	0
+3448	0	1	0	10	0	0	6	1	2026-07-06 12:38:22.234095+00	0
+3449	0	2	0	10	0	0	3	2	2026-07-06 12:38:22.241209+00	0
+3450	0	1	0	10	0	0	5	3	2026-07-06 12:38:22.246148+00	0
+3451	0	1	0	10	0	0	6	1	2026-07-06 12:39:22.226202+00	0
+3452	0	2	0	10	0	0	3	2	2026-07-06 12:39:22.232887+00	0
+3453	0	1	0	10	0	0	5	3	2026-07-06 12:39:22.237046+00	0
+3454	0	1	0	10	0	0	6	1	2026-07-06 12:40:22.223657+00	0
+3455	0	2	0	10	0	0	3	2	2026-07-06 12:40:22.234842+00	0
+3456	0	1	0	10	0	0	5	3	2026-07-06 12:40:22.2414+00	0
+3457	0	1	0	10	0	0	6	1	2026-07-06 12:41:22.222232+00	0
+3458	0	2	0	10	0	0	3	2	2026-07-06 12:41:22.230929+00	0
+3459	0	1	0	10	0	0	5	3	2026-07-06 12:41:22.24328+00	0
+3460	0	1	0	10	0	0	6	1	2026-07-06 12:42:22.20955+00	0
+3461	0	2	0	10	0	0	3	2	2026-07-06 12:42:22.216901+00	0
+3462	0	1	0	10	0	0	5	3	2026-07-06 12:42:22.220839+00	0
+3463	0	1	0	10	0	0	6	1	2026-07-06 12:43:22.202209+00	0
+3464	0	2	0	10	0	0	3	2	2026-07-06 12:43:22.208546+00	0
+3465	0	1	0	10	0	0	5	3	2026-07-06 12:43:22.212464+00	0
+3466	0	1	0	10	0	0	6	1	2026-07-06 12:44:22.197147+00	0
+3467	0	2	0	10	0	0	3	2	2026-07-06 12:44:22.204817+00	0
+3468	0	1	0	10	0	0	5	3	2026-07-06 12:44:22.209206+00	0
+3469	0	1	0	10	0	0	6	1	2026-07-06 12:45:22.189955+00	0
+3470	0	2	0	10	0	0	3	2	2026-07-06 12:45:22.197175+00	0
+3471	0	1	0	10	0	0	5	3	2026-07-06 12:45:22.200196+00	0
+3472	0	1	0	10	0	0	6	1	2026-07-06 12:46:22.185445+00	0
+3473	0	2	0	10	0	0	3	2	2026-07-06 12:46:22.194139+00	0
+3474	0	1	0	10	0	0	5	3	2026-07-06 12:46:22.198837+00	0
+3475	0	1	0	10	0	0	6	1	2026-07-06 12:47:22.178397+00	0
+3476	0	2	0	10	0	0	3	2	2026-07-06 12:47:22.184673+00	0
+3477	0	1	0	10	0	0	5	3	2026-07-06 12:47:22.188135+00	0
+3478	0	1	0	10	0	0	6	1	2026-07-06 12:48:22.175235+00	0
+3479	0	2	0	10	0	0	3	2	2026-07-06 12:48:22.180291+00	0
+3480	0	1	0	10	0	0	5	3	2026-07-06 12:48:22.183264+00	0
+3481	0	1	0	10	0	0	6	1	2026-07-06 12:49:22.167739+00	0
+3482	0	2	0	10	0	0	3	2	2026-07-06 12:49:22.171672+00	0
+3483	0	1	0	10	0	0	5	3	2026-07-06 12:49:22.175013+00	0
+3484	0	1	0	10	0	0	6	1	2026-07-06 12:50:22.163536+00	0
+3485	0	2	0	10	0	0	3	2	2026-07-06 12:50:22.170202+00	0
+3486	0	1	0	10	0	0	5	3	2026-07-06 12:50:22.174424+00	0
+3487	0	1	0	10	0	0	6	1	2026-07-06 12:51:22.156893+00	0
+3488	0	2	0	10	0	0	3	2	2026-07-06 12:51:22.160796+00	0
+3489	0	1	0	10	0	0	5	3	2026-07-06 12:51:22.164343+00	0
+3490	0	1	0	10	0	0	6	1	2026-07-06 12:52:22.160937+00	0
+3491	0	2	0	10	0	0	3	2	2026-07-06 12:52:22.168933+00	0
+3492	0	1	0	10	0	0	5	3	2026-07-06 12:52:22.173235+00	0
+3493	0	1	0	10	0	0	6	1	2026-07-06 12:53:22.146665+00	0
+3494	0	2	0	10	0	0	3	2	2026-07-06 12:53:22.152451+00	0
+3495	0	1	0	10	0	0	5	3	2026-07-06 12:53:22.155959+00	0
+3496	0	1	0	10	0	0	6	1	2026-07-06 12:54:22.145006+00	0
+3497	0	2	0	10	0	0	3	2	2026-07-06 12:54:22.15195+00	0
+3498	0	1	0	10	0	0	5	3	2026-07-06 12:54:22.156588+00	0
+3499	0	1	0	10	0	0	6	1	2026-07-06 12:55:22.13899+00	0
+3500	0	2	0	10	0	0	3	2	2026-07-06 12:55:22.146495+00	0
+3501	0	1	0	10	0	0	5	3	2026-07-06 12:55:22.150605+00	0
+3502	0	1	0	10	0	0	6	1	2026-07-06 12:56:22.133352+00	0
+3503	0	2	0	10	0	0	3	2	2026-07-06 12:56:22.139234+00	0
+3504	0	1	0	10	0	0	5	3	2026-07-06 12:56:22.14324+00	0
+3505	0	1	0	10	0	0	6	1	2026-07-06 12:57:22.128638+00	0
+3506	0	2	0	10	0	0	3	2	2026-07-06 12:57:22.134839+00	0
+3507	0	1	0	10	0	0	5	3	2026-07-06 12:57:22.138941+00	0
+3508	0	1	0	10	0	0	6	1	2026-07-06 12:58:22.121007+00	0
+3509	0	2	0	10	0	0	3	2	2026-07-06 12:58:22.128155+00	0
+3510	0	1	0	10	0	0	5	3	2026-07-06 12:58:22.13226+00	0
+3511	0	1	0	10	0	0	6	1	2026-07-06 12:59:22.110029+00	0
+3512	0	2	0	10	0	0	3	2	2026-07-06 12:59:22.113179+00	0
+3513	0	1	0	10	0	0	5	3	2026-07-06 12:59:22.11665+00	0
+3514	0	1	0	10	0	0	6	1	2026-07-06 13:00:22.105312+00	0
+3515	0	2	0	10	0	0	3	2	2026-07-06 13:00:22.112082+00	0
+3516	0	1	0	10	0	0	5	3	2026-07-06 13:00:22.115298+00	0
+3517	0	1	0	10	0	0	6	1	2026-07-06 13:01:22.098949+00	0
+3518	0	2	0	10	0	0	3	2	2026-07-06 13:01:22.105861+00	0
+3519	0	1	0	10	0	0	5	3	2026-07-06 13:01:22.109607+00	0
+3520	0	1	0	10	0	0	6	1	2026-07-06 13:02:22.090117+00	0
+3521	0	2	0	10	0	0	3	2	2026-07-06 13:02:22.096776+00	0
+3522	0	1	0	10	0	0	5	3	2026-07-06 13:02:22.100283+00	0
+3523	0	1	0	10	0	0	6	1	2026-07-06 13:03:22.081505+00	0
+3524	0	2	0	10	0	0	3	2	2026-07-06 13:03:22.088175+00	0
+3525	0	1	0	10	0	0	5	3	2026-07-06 13:03:22.091526+00	0
+3526	0	1	0	10	0	0	6	1	2026-07-06 13:04:22.077743+00	0
+3527	0	2	0	10	0	0	3	2	2026-07-06 13:04:22.084673+00	0
+3528	0	1	0	10	0	0	5	3	2026-07-06 13:04:22.087846+00	0
+3529	0	1	0	10	0	0	6	1	2026-07-06 13:05:22.065674+00	0
+3530	0	2	0	10	0	0	3	2	2026-07-06 13:05:22.071449+00	0
+3531	0	1	0	10	0	0	5	3	2026-07-06 13:05:22.075644+00	0
+3532	0	1	0	10	0	0	6	1	2026-07-06 13:06:22.059745+00	0
+3533	0	2	0	10	0	0	3	2	2026-07-06 13:06:22.066268+00	0
+3534	0	1	0	10	0	0	5	3	2026-07-06 13:06:22.069631+00	0
+3535	0	1	0	10	0	0	6	1	2026-07-06 13:07:22.054946+00	0
+3536	0	2	0	10	0	0	3	2	2026-07-06 13:07:22.061793+00	0
+3537	0	1	0	10	0	0	5	3	2026-07-06 13:07:22.066532+00	0
+3538	0	1	0	10	0	0	6	1	2026-07-06 13:08:22.04723+00	0
+3539	0	2	0	10	0	0	3	2	2026-07-06 13:08:22.054564+00	0
+3540	0	1	0	10	0	0	5	3	2026-07-06 13:08:22.058466+00	0
+3541	0	1	0	10	0	0	6	1	2026-07-06 13:09:22.037689+00	0
+3542	0	2	0	10	0	0	3	2	2026-07-06 13:09:22.043983+00	0
+3543	0	1	0	10	0	0	5	3	2026-07-06 13:09:22.047085+00	0
+3544	0	1	0	10	0	0	6	1	2026-07-06 13:10:22.033087+00	0
+3545	0	2	0	10	0	0	3	2	2026-07-06 13:10:22.041252+00	0
+3546	0	1	0	10	0	0	5	3	2026-07-06 13:10:22.04644+00	0
+3547	0	1	0	10	0	0	6	1	2026-07-06 13:11:22.025163+00	0
+3548	0	2	0	10	0	0	3	2	2026-07-06 13:11:22.032784+00	0
+3549	0	1	0	10	0	0	5	3	2026-07-06 13:11:22.037393+00	0
+3550	0	1	0	10	0	0	6	1	2026-07-06 13:12:22.012781+00	0
+3551	0	2	0	10	0	0	3	2	2026-07-06 13:12:22.018162+00	0
+3552	0	1	0	10	0	0	5	3	2026-07-06 13:12:22.022698+00	0
+3553	0	1	0	10	0	0	6	1	2026-07-06 13:13:22.012016+00	0
+3554	0	2	0	10	0	0	3	2	2026-07-06 13:13:22.023122+00	0
+3555	0	1	0	10	0	0	5	3	2026-07-06 13:13:22.029652+00	0
+3577	0	1	0	10	0	0	6	1	2026-07-07 05:40:35.550122+00	0
+3578	0	1	0	10	0	0	6	1	2026-07-07 05:40:35.550122+00	0
+3579	0	2	0	10	0	0	3	2	2026-07-07 05:40:35.793355+00	0
+3580	0	2	0	10	0	0	3	2	2026-07-07 05:40:35.812461+00	0
+3581	0	1	0	10	0	0	5	3	2026-07-07 05:40:35.850774+00	0
+3582	0	1	0	10	0	0	5	3	2026-07-07 05:40:35.865251+00	0
+3583	0	1	0	10	0	0	6	1	2026-07-07 05:41:34.177689+00	0
+3584	0	2	0	10	0	0	3	2	2026-07-07 05:41:34.19005+00	0
+3585	0	1	0	10	0	0	5	3	2026-07-07 05:41:34.199299+00	0
+3586	0	1	0	10	0	0	6	1	2026-07-07 05:42:34.171419+00	0
+3587	0	2	0	10	0	0	3	2	2026-07-07 05:42:34.182955+00	0
+3588	0	1	0	10	0	0	5	3	2026-07-07 05:42:34.191047+00	0
+3589	0	1	0	10	0	0	6	1	2026-07-07 05:43:34.166686+00	0
+3590	0	2	0	10	0	0	3	2	2026-07-07 05:43:34.175601+00	0
+3591	0	1	0	10	0	0	5	3	2026-07-07 05:43:34.181682+00	0
+3592	0	1	0	10	0	0	6	1	2026-07-07 05:44:34.161565+00	0
+3593	0	2	0	10	0	0	3	2	2026-07-07 05:44:34.169879+00	0
+3594	0	1	0	10	0	0	5	3	2026-07-07 05:44:34.175688+00	0
+3595	0	1	0	80.83333333333333	133.33333333333331	8	1	1	2026-07-07 05:45:34.154751+00	83.33333333333334
+3596	0	2	0	10	0	0	3	2	2026-07-07 05:45:34.161718+00	0
+3597	0	1	0	95	180	9	0	3	2026-07-07 05:45:34.168263+00	100
+3598	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 05:46:34.150871+00	83.33333333333334
+3599	0	2	0	10	0	0	3	2	2026-07-07 05:46:34.15664+00	0
+3600	0	1	0	95	200	10	0	3	2026-07-07 05:46:34.16353+00	100
+3601	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 05:47:34.145971+00	83.33333333333334
+3602	0	2	0	10	0	0	3	2	2026-07-07 05:47:34.153738+00	0
+3603	0	1	0	95	200	10	0	3	2026-07-07 05:47:34.158148+00	100
+3604	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 05:48:34.139982+00	83.33333333333334
+3605	0	2	0	10	0	0	3	2	2026-07-07 05:48:34.147377+00	0
+3606	0	1	0	95	200	10	0	3	2026-07-07 05:48:34.152153+00	100
+3607	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 05:49:34.133474+00	83.33333333333334
+3608	0	2	0	10	0	0	3	2	2026-07-07 05:49:34.142888+00	0
+3609	0	1	0	95	200	10	0	3	2026-07-07 05:49:34.147854+00	100
+3610	0	1	0	10	0	0	6	1	2026-07-07 05:50:34.128503+00	0
+3611	0	2	0	10	0	0	3	2	2026-07-07 05:50:34.137276+00	0
+3612	0	1	0	10	0	0	5	3	2026-07-07 05:50:34.141711+00	0
+3613	0	1	0	10	0	0	6	1	2026-07-07 05:51:34.123693+00	0
+3614	0	2	0	10	0	0	3	2	2026-07-07 05:51:34.131473+00	0
+3615	0	1	0	10	0	0	5	3	2026-07-07 05:51:34.138027+00	0
+3616	0	1	0	10	0	0	6	1	2026-07-07 05:52:34.11898+00	0
+3617	0	2	0	10	0	0	3	2	2026-07-07 05:52:34.127932+00	0
+3618	0	1	0	10	0	0	5	3	2026-07-07 05:52:34.132675+00	0
+3619	0	1	0	10	0	0	6	1	2026-07-07 05:53:34.107861+00	0
+3620	0	2	0	10	0	0	3	2	2026-07-07 05:53:34.11969+00	0
+3621	0	1	0	10	0	0	5	3	2026-07-07 05:53:34.124374+00	0
+3622	0	1	0	10	0	0	6	1	2026-07-07 05:54:34.104931+00	0
+3623	0	2	0	10	0	0	3	2	2026-07-07 05:54:34.112664+00	0
+3624	0	1	0	10	0	0	5	3	2026-07-07 05:54:34.117804+00	0
+3625	0	1	0	10	0	0	6	1	2026-07-07 05:55:34.100581+00	0
+3626	0	2	0	10	0	0	3	2	2026-07-07 05:55:34.10675+00	0
+3627	0	1	0	10	0	0	5	3	2026-07-07 05:55:34.112323+00	0
+3628	0	1	0	10	0	0	6	1	2026-07-07 05:56:34.099723+00	0
+3629	0	2	0	10	0	0	3	2	2026-07-07 05:56:34.107611+00	0
+3630	0	1	0	10	0	0	5	3	2026-07-07 05:56:34.112831+00	0
+3631	0	1	0	10	0	0	6	1	2026-07-07 05:57:34.097228+00	0
+3632	0	2	0	10	0	0	3	2	2026-07-07 05:57:34.105762+00	0
+3633	0	1	0	10	0	0	5	3	2026-07-07 05:57:34.110715+00	0
+3634	0	1	0	10	0	0	6	1	2026-07-07 05:58:34.093321+00	0
+3635	0	2	0	10	0	0	3	2	2026-07-07 05:58:34.101008+00	0
+3636	0	1	0	10	0	0	5	3	2026-07-07 05:58:34.105826+00	0
+3637	0	1	0	10	0	0	6	1	2026-07-07 05:59:34.088456+00	0
+3638	0	2	0	10	0	0	3	2	2026-07-07 05:59:34.095627+00	0
+3639	0	1	0	10	0	0	5	3	2026-07-07 05:59:34.100073+00	0
+3640	0	1	0	10	0	0	6	1	2026-07-07 06:00:34.087381+00	0
+3641	0	2	0	10	0	0	3	2	2026-07-07 06:00:34.094145+00	0
+3642	0	1	0	10	0	0	5	3	2026-07-07 06:00:34.10042+00	0
+3643	0	1	0	10	0	0	6	1	2026-07-07 06:01:34.081785+00	0
+3644	0	2	0	10	0	0	3	2	2026-07-07 06:01:34.086792+00	0
+3645	0	1	0	10	0	0	5	3	2026-07-07 06:01:34.092155+00	0
+3646	0	1	0	10	0	0	6	1	2026-07-07 06:02:34.074551+00	0
+3647	0	2	0	10	0	0	3	2	2026-07-07 06:02:34.08119+00	0
+3648	0	1	0	10	0	0	5	3	2026-07-07 06:02:34.084899+00	0
+3649	0	1	0	10	0	0	6	1	2026-07-07 06:03:34.072794+00	0
+3650	0	2	0	10	0	0	3	2	2026-07-07 06:03:34.078861+00	0
+3651	0	1	0	10	0	0	5	3	2026-07-07 06:03:34.084218+00	0
+3652	0	1	0	10	0	0	6	1	2026-07-07 06:04:34.063936+00	0
+3653	0	2	0	10	0	0	3	2	2026-07-07 06:04:34.072744+00	0
+3654	0	1	0	10	0	0	5	3	2026-07-07 06:04:34.079094+00	0
+3655	0	1	0	10	0	0	6	1	2026-07-07 06:05:34.056557+00	0
+3656	0	2	0	10	0	0	3	2	2026-07-07 06:05:34.064758+00	0
+3657	0	1	0	10	0	0	5	3	2026-07-07 06:05:34.071248+00	0
+3658	0	1	0	10	0	0	6	1	2026-07-07 06:06:34.053069+00	0
+3659	0	2	0	10	0	0	3	2	2026-07-07 06:06:34.062334+00	0
+3660	0	1	0	10	0	0	5	3	2026-07-07 06:06:34.070015+00	0
+3661	0	1	0	10	0	0	6	1	2026-07-07 06:07:34.045395+00	0
+3662	0	2	0	10	0	0	3	2	2026-07-07 06:07:34.05231+00	0
+3663	0	1	0	10	0	0	5	3	2026-07-07 06:07:34.058881+00	0
+3664	0	1	0	10	0	0	6	1	2026-07-07 06:08:34.042563+00	0
+3665	0	2	0	10	0	0	3	2	2026-07-07 06:08:34.048398+00	0
+3666	0	1	0	10	0	0	5	3	2026-07-07 06:08:34.052827+00	0
+3667	0	1	0	10	0	0	6	1	2026-07-07 06:09:34.037821+00	0
+3668	0	2	0	10	0	0	3	2	2026-07-07 06:09:34.04262+00	0
+3669	0	1	0	10	0	0	5	3	2026-07-07 06:09:34.047139+00	0
+3670	0	1	0	10	0	0	6	1	2026-07-07 06:10:34.034095+00	0
+3671	0	2	0	10	0	0	3	2	2026-07-07 06:10:34.041511+00	0
+3672	0	1	0	10	0	0	5	3	2026-07-07 06:10:34.045541+00	0
+3673	0	1	0	10	0	0	6	1	2026-07-07 06:11:34.032111+00	0
+3674	0	2	0	10	0	0	3	2	2026-07-07 06:11:34.04009+00	0
+3675	0	1	0	10	0	0	5	3	2026-07-07 06:11:34.044188+00	0
+3676	0	1	0	10	0	0	6	1	2026-07-07 06:12:34.026414+00	0
+3677	0	2	0	10	0	0	3	2	2026-07-07 06:12:34.033609+00	0
+3678	0	1	0	10	0	0	5	3	2026-07-07 06:12:34.037339+00	0
+3679	0	1	0	10	0	0	6	1	2026-07-07 06:13:34.030152+00	0
+3680	0	2	0	10	0	0	3	2	2026-07-07 06:13:34.038298+00	0
+3681	0	1	0	10	0	0	5	3	2026-07-07 06:13:34.043048+00	0
+3682	0	1	0	10	0	0	6	1	2026-07-07 06:14:34.018032+00	0
+3683	0	2	0	10	0	0	3	2	2026-07-07 06:14:34.025935+00	0
+3684	0	1	0	10	0	0	5	3	2026-07-07 06:14:34.031199+00	0
+3685	0	1	0	10	0	0	6	1	2026-07-07 06:15:34.018993+00	0
+3686	0	2	0	10	0	0	3	2	2026-07-07 06:15:34.026509+00	0
+3687	0	1	0	10	0	0	5	3	2026-07-07 06:15:34.031651+00	0
+3688	0	1	0	10	0	0	6	1	2026-07-07 06:16:34.014675+00	0
+3689	0	2	0	10	0	0	3	2	2026-07-07 06:16:34.022861+00	0
+3690	0	1	0	10	0	0	5	3	2026-07-07 06:16:34.027224+00	0
+3691	0	1	0	10	0	0	6	1	2026-07-07 06:17:34.011436+00	0
+3692	0	2	0	10	0	0	3	2	2026-07-07 06:17:34.0195+00	0
+3693	0	1	0	10	0	0	5	3	2026-07-07 06:17:34.024229+00	0
+3694	0	1	0	10	0	0	6	1	2026-07-07 06:18:34.008696+00	0
+3695	0	2	0	10	0	0	3	2	2026-07-07 06:18:34.01692+00	0
+3696	0	1	0	10	0	0	5	3	2026-07-07 06:18:34.02163+00	0
+3697	0	1	0	10	0	0	6	1	2026-07-07 06:19:33.99645+00	0
+3698	0	2	0	10	0	0	3	2	2026-07-07 06:19:34.004936+00	0
+3699	0	1	0	10	0	0	5	3	2026-07-07 06:19:34.00892+00	0
+3700	0	1	0	10	0	0	6	1	2026-07-07 06:20:33.991794+00	0
+3701	0	2	0	10	0	0	3	2	2026-07-07 06:20:33.996379+00	0
+3702	0	1	0	10	0	0	5	3	2026-07-07 06:20:34.000527+00	0
+3703	0	1	0	10	0	0	6	1	2026-07-07 06:21:33.987323+00	0
+3704	0	2	0	10	0	0	3	2	2026-07-07 06:21:33.992482+00	0
+3705	0	1	0	10	0	0	5	3	2026-07-07 06:21:33.997536+00	0
+3706	0	1	0	10	0	0	6	1	2026-07-07 06:22:33.978594+00	0
+3707	0	2	0	10	0	0	3	2	2026-07-07 06:22:33.9854+00	0
+3708	0	1	0	10	0	0	5	3	2026-07-07 06:22:33.989732+00	0
+3709	0	1	0	10	0	0	6	1	2026-07-07 06:23:33.974944+00	0
+3710	0	2	0	10	0	0	3	2	2026-07-07 06:23:33.981464+00	0
+3711	0	1	0	10	0	0	5	3	2026-07-07 06:23:33.984898+00	0
+3712	0	1	0	10	0	0	6	1	2026-07-07 06:24:33.97019+00	0
+3713	0	2	0	10	0	0	3	2	2026-07-07 06:24:33.977762+00	0
+3714	0	1	0	10	0	0	5	3	2026-07-07 06:24:33.982658+00	0
+3715	0	1	0	10	0	0	6	1	2026-07-07 06:25:33.961674+00	0
+3716	0	2	0	10	0	0	3	2	2026-07-07 06:25:33.968639+00	0
+3717	0	1	0	10	0	0	5	3	2026-07-07 06:25:33.973287+00	0
+3718	0	1	0	10	0	0	6	1	2026-07-07 06:26:33.956601+00	0
+3719	0	2	0	10	0	0	3	2	2026-07-07 06:26:33.961064+00	0
+3720	0	1	0	10	0	0	5	3	2026-07-07 06:26:33.964347+00	0
+3721	0	1	0	10	0	0	6	1	2026-07-07 06:27:33.954639+00	0
+3722	0	2	0	10	0	0	3	2	2026-07-07 06:27:33.961633+00	0
+3723	0	1	0	10	0	0	5	3	2026-07-07 06:27:33.965223+00	0
+3724	0	1	0	10	0	0	6	1	2026-07-07 06:28:33.951729+00	0
+3725	0	2	0	10	0	0	3	2	2026-07-07 06:28:33.959484+00	0
+3726	0	1	0	10	0	0	5	3	2026-07-07 06:28:33.963777+00	0
+3727	0	1	0	10	0	0	6	1	2026-07-07 06:29:33.943382+00	0
+3728	0	2	0	10	0	0	3	2	2026-07-07 06:29:33.949723+00	0
+3729	0	1	0	10	0	0	5	3	2026-07-07 06:29:33.954543+00	0
+3730	0	1	0	10	0	0	6	1	2026-07-07 06:30:33.943423+00	0
+3731	0	2	0	10	0	0	3	2	2026-07-07 06:30:33.950258+00	0
+3732	0	1	0	10	0	0	5	3	2026-07-07 06:30:33.95419+00	0
+3733	0	1	0	10	0	0	6	1	2026-07-07 06:31:33.941976+00	0
+3734	0	2	0	10	0	0	3	2	2026-07-07 06:31:33.949406+00	0
+3735	0	1	0	10	0	0	5	3	2026-07-07 06:31:33.954406+00	0
+3736	0	1	0	10	0	0	6	1	2026-07-07 06:32:33.934749+00	0
+3737	0	2	0	10	0	0	3	2	2026-07-07 06:32:33.942629+00	0
+3738	0	1	0	10	0	0	5	3	2026-07-07 06:32:33.947764+00	0
+3739	0	1	0	10	0	0	6	1	2026-07-07 06:33:33.9303+00	0
+3740	0	2	0	10	0	0	3	2	2026-07-07 06:33:33.937945+00	0
+3741	0	1	0	10	0	0	5	3	2026-07-07 06:33:33.942816+00	0
+3742	0	1	0	10	0	0	6	1	2026-07-07 06:34:33.925576+00	0
+3743	0	2	0	10	0	0	3	2	2026-07-07 06:34:33.933638+00	0
+3744	0	1	0	10	0	0	5	3	2026-07-07 06:34:33.938266+00	0
+3745	0	1	0	10	0	0	6	1	2026-07-07 06:35:33.917057+00	0
+3746	0	2	0	10	0	0	3	2	2026-07-07 06:35:33.92213+00	0
+3747	0	1	0	10	0	0	5	3	2026-07-07 06:35:33.925749+00	0
+3748	0	1	0	10	0	0	6	1	2026-07-07 06:36:33.915227+00	0
+3749	0	2	0	10	0	0	3	2	2026-07-07 06:36:33.922168+00	0
+3750	0	1	0	10	0	0	5	3	2026-07-07 06:36:33.926284+00	0
+3751	0	1	0	10	0	0	6	1	2026-07-07 06:37:33.907108+00	0
+3752	0	2	0	10	0	0	3	2	2026-07-07 06:37:33.913384+00	0
+3753	0	1	0	10	0	0	5	3	2026-07-07 06:37:33.917427+00	0
+3754	0	1	0	10	0	0	6	1	2026-07-07 06:38:33.902998+00	0
+3755	0	2	0	10	0	0	3	2	2026-07-07 06:38:33.910912+00	0
+3756	0	1	0	10	0	0	5	3	2026-07-07 06:38:33.915219+00	0
+3757	0	1	0	10	0	0	6	1	2026-07-07 06:39:33.89385+00	0
+3758	0	2	0	10	0	0	3	2	2026-07-07 06:39:33.900605+00	0
+3759	0	1	0	10	0	0	5	3	2026-07-07 06:39:33.905552+00	0
+3760	0	1	0	10	0	0	6	1	2026-07-07 06:40:33.889226+00	0
+3761	0	2	0	10	0	0	3	2	2026-07-07 06:40:33.896146+00	0
+3762	0	1	0	10	0	0	5	3	2026-07-07 06:40:33.900537+00	0
+3763	0	1	0	10	0	0	6	1	2026-07-07 06:41:33.879789+00	0
+3764	0	2	0	10	0	0	3	2	2026-07-07 06:41:33.887259+00	0
+3765	0	1	0	10	0	0	5	3	2026-07-07 06:41:33.8921+00	0
+3766	0	1	0	10	0	0	6	1	2026-07-07 06:42:33.873559+00	0
+3767	0	2	0	10	0	0	3	2	2026-07-07 06:42:33.881478+00	0
+3768	0	1	0	10	0	0	5	3	2026-07-07 06:42:33.885286+00	0
+3769	0	1	0	10	0	0	6	1	2026-07-07 06:43:33.865419+00	0
+3770	0	2	0	10	0	0	3	2	2026-07-07 06:43:33.872672+00	0
+3771	0	1	0	10	0	0	5	3	2026-07-07 06:43:33.877275+00	0
+3772	0	1	0	10	0	0	6	1	2026-07-07 06:44:33.861861+00	0
+3773	0	2	0	10	0	0	3	2	2026-07-07 06:44:33.86863+00	0
+3774	0	1	0	10	0	0	5	3	2026-07-07 06:44:33.872819+00	0
+3775	0	1	0	10	0	0	6	1	2026-07-07 06:45:33.851729+00	0
+3776	0	2	0	10	0	0	3	2	2026-07-07 06:45:33.860522+00	0
+3777	0	1	0	10	0	0	5	3	2026-07-07 06:45:33.865383+00	0
+3778	0	1	0	10	0	0	6	1	2026-07-07 06:46:33.844688+00	0
+3779	0	2	0	10	0	0	3	2	2026-07-07 06:46:33.850403+00	0
+3780	0	1	0	10	0	0	5	3	2026-07-07 06:46:33.854193+00	0
+3781	0	1	0	10	0	0	6	1	2026-07-07 06:47:33.843173+00	0
+3782	0	2	0	10	0	0	3	2	2026-07-07 06:47:33.850151+00	0
+3783	0	1	0	10	0	0	5	3	2026-07-07 06:47:33.854385+00	0
+3784	0	1	0	10	0	0	6	1	2026-07-07 06:48:33.83519+00	0
+3785	0	2	0	10	0	0	3	2	2026-07-07 06:48:33.840787+00	0
+3786	0	1	0	10	0	0	5	3	2026-07-07 06:48:33.844524+00	0
+3787	0	1	0	10	0	0	6	1	2026-07-07 06:49:33.835202+00	0
+3788	0	2	0	10	0	0	3	2	2026-07-07 06:49:33.843027+00	0
+3789	0	1	0	10	0	0	5	3	2026-07-07 06:49:33.847594+00	0
+3790	0	1	0	10	0	0	6	1	2026-07-07 06:50:33.822101+00	0
+3791	0	2	0	10	0	0	3	2	2026-07-07 06:50:33.830941+00	0
+3792	0	1	0	10	0	0	5	3	2026-07-07 06:50:33.83587+00	0
+3793	0	1	0	10	0	0	6	1	2026-07-07 06:51:33.816289+00	0
+3794	0	2	0	10	0	0	3	2	2026-07-07 06:51:33.823787+00	0
+3795	0	1	0	10	0	0	5	3	2026-07-07 06:51:33.828179+00	0
+3796	0	1	0	10	0	0	6	1	2026-07-07 06:52:33.811032+00	0
+3797	0	2	0	10	0	0	3	2	2026-07-07 06:52:33.818763+00	0
+3798	0	1	0	10	0	0	5	3	2026-07-07 06:52:33.822846+00	0
+3799	0	1	0	10	0	0	6	1	2026-07-07 06:53:33.806761+00	0
+3800	0	2	0	10	0	0	3	2	2026-07-07 06:53:33.814496+00	0
+3801	0	1	0	10	0	0	5	3	2026-07-07 06:53:33.819667+00	0
+3802	0	1	0	10	0	0	6	1	2026-07-07 06:54:33.795208+00	0
+3803	0	2	0	10	0	0	3	2	2026-07-07 06:54:33.801844+00	0
+3804	0	1	0	10	0	0	5	3	2026-07-07 06:54:33.806185+00	0
+3805	0	1	0	10	0	0	6	1	2026-07-07 06:55:33.789864+00	0
+3806	0	2	0	10	0	0	3	2	2026-07-07 06:55:33.796494+00	0
+3807	0	1	0	10	0	0	5	3	2026-07-07 06:55:33.801229+00	0
+3808	0	1	0	10	0	0	6	1	2026-07-07 06:56:33.782599+00	0
+3809	0	2	0	10	0	0	3	2	2026-07-07 06:56:33.790237+00	0
+3810	0	1	0	10	0	0	5	3	2026-07-07 06:56:33.794038+00	0
+3811	0	1	0	10	0	0	6	1	2026-07-07 06:57:33.778392+00	0
+3812	0	2	0	10	0	0	3	2	2026-07-07 06:57:33.785568+00	0
+3813	0	1	0	10	0	0	5	3	2026-07-07 06:57:33.789735+00	0
+3814	0	1	0	10	0	0	6	1	2026-07-07 06:58:33.77025+00	0
+3815	0	2	0	10	0	0	3	2	2026-07-07 06:58:33.777237+00	0
+3816	0	1	0	10	0	0	5	3	2026-07-07 06:58:33.781609+00	0
+3817	0	1	0	10	0	0	6	1	2026-07-07 06:59:33.760232+00	0
+3818	0	2	0	10	0	0	3	2	2026-07-07 06:59:33.765948+00	0
+3819	0	1	0	10	0	0	5	3	2026-07-07 06:59:33.769798+00	0
+3820	0	1	0	10	0	0	6	1	2026-07-07 07:00:33.758324+00	0
+3821	0	2	0	10	0	0	3	2	2026-07-07 07:00:33.765557+00	0
+3822	0	1	0	10	0	0	5	3	2026-07-07 07:00:33.770824+00	0
+3823	0	1	0	10	0	0	6	1	2026-07-07 07:01:33.74884+00	0
+3824	0	2	0	10	0	0	3	2	2026-07-07 07:01:33.755664+00	0
+3825	0	1	0	10	0	0	5	3	2026-07-07 07:01:33.761904+00	0
+3826	0	1	0	10	0	0	6	1	2026-07-07 07:02:33.744813+00	0
+3827	0	2	0	10	0	0	3	2	2026-07-07 07:02:33.752743+00	0
+3828	0	1	0	10	0	0	5	3	2026-07-07 07:02:33.756279+00	0
+3829	0	1	0	10	0	0	6	1	2026-07-07 07:03:33.740359+00	0
+3830	0	2	0	10	0	0	3	2	2026-07-07 07:03:33.747362+00	0
+3831	0	1	0	10	0	0	5	3	2026-07-07 07:03:33.751795+00	0
+3832	0	1	0	10	0	0	6	1	2026-07-07 07:04:33.731661+00	0
+3833	0	2	0	10	0	0	3	2	2026-07-07 07:04:33.739218+00	0
+3834	0	1	0	10	0	0	5	3	2026-07-07 07:04:33.744083+00	0
+3835	0	1	0	10	0	0	6	1	2026-07-07 07:05:33.725619+00	0
+3836	0	2	0	10	0	0	3	2	2026-07-07 07:05:33.731249+00	0
+3837	0	1	0	10	0	0	5	3	2026-07-07 07:05:33.735661+00	0
+3838	0	1	0	10	0	0	6	1	2026-07-07 07:06:33.720485+00	0
+3839	0	2	0	10	0	0	3	2	2026-07-07 07:06:33.726456+00	0
+3840	0	1	0	10	0	0	5	3	2026-07-07 07:06:33.729835+00	0
+3841	0	1	0	10	0	0	6	1	2026-07-07 07:07:33.717997+00	0
+3842	0	2	0	10	0	0	3	2	2026-07-07 07:07:33.724997+00	0
+3843	0	1	0	10	0	0	5	3	2026-07-07 07:07:33.729341+00	0
+3844	0	1	0	10	0	0	6	1	2026-07-07 07:08:33.716465+00	0
+3845	0	2	0	10	0	0	3	2	2026-07-07 07:08:33.724099+00	0
+3846	0	1	0	10	0	0	5	3	2026-07-07 07:08:33.729363+00	0
+3847	0	1	0	10	0	0	6	1	2026-07-07 07:09:33.704104+00	0
+3848	0	2	0	10	0	0	3	2	2026-07-07 07:09:33.710547+00	0
+3849	0	1	0	10	0	0	5	3	2026-07-07 07:09:33.714828+00	0
+3850	0	1	0	10	0	0	6	1	2026-07-07 07:10:33.700673+00	0
+3851	0	2	0	10	0	0	3	2	2026-07-07 07:10:33.707633+00	0
+3852	0	1	0	10	0	0	5	3	2026-07-07 07:10:33.713715+00	0
+3853	0	1	0	10	0	0	6	1	2026-07-07 07:11:33.693626+00	0
+3854	0	2	0	10	0	0	3	2	2026-07-07 07:11:33.702578+00	0
+3855	0	1	0	10	0	0	5	3	2026-07-07 07:11:33.708629+00	0
+3856	0	1	0	10	0	0	6	1	2026-07-07 07:12:33.688572+00	0
+3857	0	2	0	10	0	0	3	2	2026-07-07 07:12:33.69504+00	0
+3858	0	1	0	10	0	0	5	3	2026-07-07 07:12:33.698948+00	0
+3859	0	1	0	10	0	0	6	1	2026-07-07 07:13:33.681643+00	0
+3860	0	2	0	10	0	0	3	2	2026-07-07 07:13:33.688573+00	0
+3861	0	1	0	10	0	0	5	3	2026-07-07 07:13:33.693118+00	0
+3862	0	1	0	10	0	0	6	1	2026-07-07 07:14:33.675555+00	0
+3863	0	2	0	10	0	0	3	2	2026-07-07 07:14:33.682544+00	0
+3864	0	1	0	10	0	0	5	3	2026-07-07 07:14:33.687056+00	0
+3865	0	1	0	10	0	0	6	1	2026-07-07 07:15:33.670052+00	0
+3866	0	2	0	10	0	0	3	2	2026-07-07 07:15:33.677317+00	0
+3867	0	1	0	10	0	0	5	3	2026-07-07 07:15:33.681947+00	0
+3868	0	1	0	10	0	0	6	1	2026-07-07 07:16:33.664525+00	0
+3869	0	2	0	10	0	0	3	2	2026-07-07 07:16:33.670985+00	0
+3870	0	1	0	10	0	0	5	3	2026-07-07 07:16:33.676114+00	0
+3871	0	1	0	10	0	0	6	1	2026-07-07 07:17:33.664654+00	0
+3872	0	2	0	10	0	0	3	2	2026-07-07 07:17:33.671966+00	0
+3873	0	1	0	10	0	0	5	3	2026-07-07 07:17:33.676108+00	0
+3874	0	1	0	10	0	0	6	1	2026-07-07 07:18:33.65423+00	0
+3875	0	2	0	10	0	0	3	2	2026-07-07 07:18:33.661032+00	0
+3876	0	1	0	10	0	0	5	3	2026-07-07 07:18:33.664443+00	0
+3877	0	1	0	10	0	0	6	1	2026-07-07 07:19:33.651617+00	0
+3878	0	2	0	10	0	0	3	2	2026-07-07 07:19:33.65823+00	0
+3879	0	1	0	10	0	0	5	3	2026-07-07 07:19:33.662494+00	0
+3880	0	1	0	10	0	0	6	1	2026-07-07 07:20:33.645819+00	0
+3881	0	2	0	10	0	0	3	2	2026-07-07 07:20:33.653254+00	0
+3882	0	1	0	10	0	0	5	3	2026-07-07 07:20:33.657266+00	0
+3883	0	1	0	10	0	0	6	1	2026-07-07 07:21:33.640749+00	0
+3884	0	2	0	10	0	0	3	2	2026-07-07 07:21:33.646989+00	0
+3885	0	1	0	10	0	0	5	3	2026-07-07 07:21:33.650353+00	0
+3886	0	1	0	10	0	0	6	1	2026-07-07 07:22:33.634246+00	0
+3887	0	2	0	10	0	0	3	2	2026-07-07 07:22:33.641074+00	0
+3888	0	1	0	10	0	0	5	3	2026-07-07 07:22:33.645327+00	0
+3889	0	1	0	10	0	0	6	1	2026-07-07 07:23:33.629155+00	0
+3890	0	2	0	10	0	0	3	2	2026-07-07 07:23:33.634835+00	0
+3891	0	1	0	10	0	0	5	3	2026-07-07 07:23:33.638297+00	0
+3892	0	1	0	10	0	0	6	1	2026-07-07 07:24:33.628101+00	0
+3893	0	2	0	10	0	0	3	2	2026-07-07 07:24:33.63488+00	0
+3894	0	1	0	10	0	0	5	3	2026-07-07 07:24:33.638771+00	0
+3895	0	1	0	10	0	0	6	1	2026-07-07 07:25:33.623504+00	0
+3896	0	2	0	10	0	0	3	2	2026-07-07 07:25:33.630692+00	0
+3897	0	1	0	10	0	0	5	3	2026-07-07 07:25:33.635732+00	0
+3898	0	1	0	10	0	0	6	1	2026-07-07 07:26:33.626081+00	0
+3899	0	2	0	10	0	0	3	2	2026-07-07 07:26:33.634242+00	0
+3900	0	1	0	10	0	0	5	3	2026-07-07 07:26:33.638744+00	0
+3901	0	1	0	10	0	0	6	1	2026-07-07 07:27:33.61573+00	0
+3902	0	2	0	10	0	0	3	2	2026-07-07 07:27:33.62142+00	0
+3903	0	1	0	10	0	0	5	3	2026-07-07 07:27:33.62519+00	0
+3904	0	1	0	10	0	0	6	1	2026-07-07 07:28:33.608635+00	0
+3905	0	2	0	10	0	0	3	2	2026-07-07 07:28:33.615747+00	0
+3906	0	1	0	10	0	0	5	3	2026-07-07 07:28:33.620077+00	0
+3907	0	1	0	10	0	0	6	1	2026-07-07 07:29:33.598231+00	0
+3908	0	2	0	10	0	0	3	2	2026-07-07 07:29:33.605145+00	0
+3909	0	1	0	10	0	0	5	3	2026-07-07 07:29:33.608937+00	0
+3910	0	1	0	10	0	0	6	1	2026-07-07 07:30:33.590436+00	0
+3911	0	2	0	10	0	0	3	2	2026-07-07 07:30:33.598405+00	0
+3912	0	1	0	10	0	0	5	3	2026-07-07 07:30:33.60308+00	0
+3913	0	1	0	10	0	0	6	1	2026-07-07 07:31:33.581591+00	0
+3914	0	2	0	10	0	0	3	2	2026-07-07 07:31:33.588449+00	0
+3915	0	1	0	10	0	0	5	3	2026-07-07 07:31:33.593271+00	0
+3916	0	1	0	10	0	0	6	1	2026-07-07 07:32:33.574202+00	0
+3917	0	2	0	10	0	0	3	2	2026-07-07 07:32:33.581477+00	0
+3918	0	1	0	10	0	0	5	3	2026-07-07 07:32:33.585645+00	0
+3919	0	1	0	10	0	0	6	1	2026-07-07 07:33:33.571559+00	0
+3920	0	2	0	10	0	0	3	2	2026-07-07 07:33:33.579521+00	0
+3921	0	1	0	10	0	0	5	3	2026-07-07 07:33:33.583553+00	0
+3922	0	1	0	10	0	0	6	1	2026-07-07 07:34:33.559819+00	0
+3923	0	2	0	10	0	0	3	2	2026-07-07 07:34:33.566946+00	0
+3924	0	1	0	10	0	0	5	3	2026-07-07 07:34:33.571354+00	0
+3925	0	1	0	10	0	0	6	1	2026-07-07 07:35:33.552865+00	0
+3926	0	2	0	10	0	0	3	2	2026-07-07 07:35:33.559808+00	0
+3927	0	1	0	10	0	0	5	3	2026-07-07 07:35:33.56441+00	0
+3928	0	1	0	10	0	0	6	1	2026-07-07 07:36:33.546207+00	0
+3929	0	2	0	10	0	0	3	2	2026-07-07 07:36:33.553185+00	0
+3930	0	1	0	10	0	0	5	3	2026-07-07 07:36:33.556971+00	0
+3931	0	1	0	10	0	0	6	1	2026-07-07 07:37:33.542706+00	0
+3932	0	2	0	10	0	0	3	2	2026-07-07 07:37:33.551227+00	0
+3933	0	1	0	10	0	0	5	3	2026-07-07 07:37:33.557159+00	0
+3934	0	1	0	10	0	0	6	1	2026-07-07 07:38:33.533569+00	0
+3935	0	2	0	10	0	0	3	2	2026-07-07 07:38:33.542142+00	0
+3936	0	1	0	10	0	0	5	3	2026-07-07 07:38:33.547228+00	0
+3937	0	1	0	10	0	0	6	1	2026-07-07 07:39:33.528117+00	0
+3938	0	2	0	10	0	0	3	2	2026-07-07 07:39:33.536802+00	0
+3939	0	1	0	10	0	0	5	3	2026-07-07 07:39:33.542592+00	0
+3940	0	1	0	10	0	0	6	1	2026-07-07 07:40:33.521439+00	0
+3941	0	2	0	10	0	0	3	2	2026-07-07 07:40:33.529194+00	0
+3942	0	1	0	10	0	0	5	3	2026-07-07 07:40:33.533981+00	0
+3943	0	1	0	10	0	0	6	1	2026-07-07 07:41:33.520986+00	0
+3944	0	2	0	10	0	0	3	2	2026-07-07 07:41:33.529185+00	0
+3945	0	1	0	10	0	0	5	3	2026-07-07 07:41:33.53421+00	0
+3946	0	1	0	10	0	0	6	1	2026-07-07 07:42:33.509099+00	0
+3947	0	2	0	10	0	0	3	2	2026-07-07 07:42:33.516415+00	0
+3948	0	1	0	10	0	0	5	3	2026-07-07 07:42:33.521568+00	0
+3949	0	1	0	10	0	0	6	1	2026-07-07 07:43:33.50489+00	0
+3950	0	2	0	10	0	0	3	2	2026-07-07 07:43:33.51275+00	0
+3951	0	1	0	10	0	0	5	3	2026-07-07 07:43:33.516937+00	0
+3952	0	1	0	10	0	0	6	1	2026-07-07 07:44:33.502436+00	0
+3953	0	2	0	10	0	0	3	2	2026-07-07 07:44:33.510276+00	0
+3954	0	1	0	10	0	0	5	3	2026-07-07 07:44:33.515972+00	0
+3955	0	1	0	10	0	0	6	1	2026-07-07 07:45:33.490293+00	0
+3956	0	2	0	10	0	0	3	2	2026-07-07 07:45:33.497237+00	0
+3957	0	1	0	10	0	0	5	3	2026-07-07 07:45:33.50222+00	0
+3958	0	1	0	10	0	0	6	1	2026-07-07 07:46:33.481331+00	0
+3959	0	2	0	10	0	0	3	2	2026-07-07 07:46:33.487669+00	0
+3960	0	1	0	10	0	0	5	3	2026-07-07 07:46:33.491668+00	0
+3961	0	1	0	10	0	0	6	1	2026-07-07 07:47:33.474184+00	0
+3962	0	2	0	10	0	0	3	2	2026-07-07 07:47:33.480561+00	0
+3963	0	1	0	10	0	0	5	3	2026-07-07 07:47:33.484573+00	0
+3964	0	1	0	10	0	0	6	1	2026-07-07 07:48:33.467369+00	0
+3965	0	2	0	10	0	0	3	2	2026-07-07 07:48:33.473497+00	0
+3966	0	1	0	10	0	0	5	3	2026-07-07 07:48:33.477392+00	0
+3967	0	1	0	10	0	0	6	1	2026-07-07 07:49:33.460639+00	0
+3968	0	2	0	10	0	0	3	2	2026-07-07 07:49:33.466863+00	0
+3969	0	1	0	10	0	0	5	3	2026-07-07 07:49:33.470788+00	0
+3970	0	1	0	10	0	0	6	1	2026-07-07 07:50:33.456086+00	0
+3971	0	2	0	10	0	0	3	2	2026-07-07 07:50:33.465426+00	0
+3972	0	1	0	10	0	0	5	3	2026-07-07 07:50:33.473081+00	0
+3973	0	1	0	10	0	0	6	1	2026-07-07 07:51:33.446504+00	0
+3974	0	2	0	10	0	0	3	2	2026-07-07 07:51:33.454405+00	0
+3975	0	1	0	10	0	0	5	3	2026-07-07 07:51:33.458146+00	0
+3976	0	1	0	10	0	0	6	1	2026-07-07 07:52:33.439102+00	0
+3977	0	2	0	10	0	0	3	2	2026-07-07 07:52:33.445189+00	0
+3978	0	1	0	10	0	0	5	3	2026-07-07 07:52:33.449147+00	0
+3979	0	1	0	10	0	0	6	1	2026-07-07 07:53:33.429829+00	0
+3980	0	2	0	10	0	0	3	2	2026-07-07 07:53:33.435951+00	0
+3981	0	1	0	10	0	0	5	3	2026-07-07 07:53:33.440477+00	0
+3982	0	1	0	10	0	0	6	1	2026-07-07 07:54:33.424667+00	0
+3983	0	2	0	10	0	0	3	2	2026-07-07 07:54:33.43029+00	0
+3984	0	1	0	10	0	0	5	3	2026-07-07 07:54:33.433753+00	0
+3985	0	1	0	10	0	0	6	1	2026-07-07 07:55:33.414691+00	0
+3986	0	2	0	10	0	0	3	2	2026-07-07 07:55:33.421603+00	0
+3987	0	1	0	10	0	0	5	3	2026-07-07 07:55:33.425035+00	0
+3988	0	1	0	10	0	0	6	1	2026-07-07 07:56:33.405428+00	0
+3989	0	2	0	10	0	0	3	2	2026-07-07 07:56:33.410989+00	0
+3990	0	1	0	10	0	0	5	3	2026-07-07 07:56:33.415369+00	0
+3991	0	1	0	10	0	0	6	1	2026-07-07 07:57:33.399416+00	0
+3992	0	2	0	10	0	0	3	2	2026-07-07 07:57:33.405969+00	0
+3993	0	1	0	10	0	0	5	3	2026-07-07 07:57:33.409625+00	0
+3994	0	1	0	10	0	0	6	1	2026-07-07 07:58:33.39561+00	0
+3995	0	2	0	10	0	0	3	2	2026-07-07 07:58:33.402377+00	0
+3996	0	1	0	10	0	0	5	3	2026-07-07 07:58:33.407904+00	0
+3997	0	1	0	10	0	0	6	1	2026-07-07 07:59:33.382849+00	0
+3998	0	2	0	10	0	0	3	2	2026-07-07 07:59:33.39029+00	0
+3999	0	1	0	10	0	0	5	3	2026-07-07 07:59:33.393964+00	0
+4000	0	1	0	10	0	0	6	1	2026-07-07 08:04:11.583593+00	0
+4001	0	1	0	10	0	0	6	1	2026-07-07 08:04:11.583593+00	0
+4002	0	2	0	10	0	0	3	2	2026-07-07 08:04:11.68417+00	0
+4003	0	2	0	10	0	0	3	2	2026-07-07 08:04:11.68417+00	0
+4004	0	1	0	10	0	0	5	3	2026-07-07 08:04:11.717248+00	0
+4005	0	1	0	10	0	0	5	3	2026-07-07 08:04:11.717248+00	0
+4006	0	1	0	10	0	0	6	1	2026-07-07 08:05:11.367942+00	0
+4007	0	2	0	10	0	0	3	2	2026-07-07 08:05:11.388709+00	0
+4008	0	1	0	10	0	0	5	3	2026-07-07 08:05:11.409463+00	0
+4009	0	1	0	10	0	0	6	1	2026-07-07 08:06:11.375602+00	0
+4010	0	2	0	10	0	0	3	2	2026-07-07 08:06:11.396914+00	0
+4011	0	1	0	10	0	0	5	3	2026-07-07 08:06:11.415358+00	0
+4012	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:07:11.362623+00	83.33333333333334
+4013	0	2	0	10	0	0	3	2	2026-07-07 08:07:11.38462+00	0
+4014	0	1	0	95	200	10	0	3	2026-07-07 08:07:11.40685+00	100
+4015	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:08:11.361705+00	83.33333333333334
+4016	0	2	0	10	0	0	3	2	2026-07-07 08:08:11.3793+00	0
+4017	0	1	0	95	200	10	0	3	2026-07-07 08:08:11.396103+00	100
+4018	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:09:11.351989+00	83.33333333333334
+4019	0	2	0	10	0	0	3	2	2026-07-07 08:09:11.367802+00	0
+4020	0	1	0	95	200	10	0	3	2026-07-07 08:09:11.385727+00	100
+4021	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:10:11.359315+00	83.33333333333334
+4022	0	2	0	10	0	0	3	2	2026-07-07 08:10:11.38125+00	0
+4023	0	1	0	95	200	10	0	3	2026-07-07 08:10:11.402598+00	100
+4024	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:11:11.351115+00	83.33333333333334
+4025	0	2	0	10	0	0	3	2	2026-07-07 08:11:11.368728+00	0
+4026	0	1	0	95	200	10	0	3	2026-07-07 08:11:11.385278+00	100
+4027	0	1	0	10	0	0	6	1	2026-07-07 08:12:11.355497+00	0
+4028	0	2	0	10	0	0	3	2	2026-07-07 08:12:11.373962+00	0
+4029	0	1	0	10	0	0	5	3	2026-07-07 08:12:11.390692+00	0
+4030	0	1	0	10	0	0	6	1	2026-07-07 08:13:11.354873+00	0
+4031	0	2	0	10	0	0	3	2	2026-07-07 08:13:11.370317+00	0
+4032	0	1	0	10	0	0	5	3	2026-07-07 08:13:11.382734+00	0
+4033	0	1	0	10	0	0	6	1	2026-07-07 08:14:11.348389+00	0
+4034	0	2	0	10	0	0	3	2	2026-07-07 08:14:11.360182+00	0
+4035	0	1	0	10	0	0	5	3	2026-07-07 08:14:11.373674+00	0
+4036	0	1	0	10	0	0	6	1	2026-07-07 08:15:11.349429+00	0
+4037	0	2	0	10	0	0	3	2	2026-07-07 08:15:11.359862+00	0
+4038	0	1	0	10	0	0	5	3	2026-07-07 08:15:11.376871+00	0
+4039	0	1	0	10	0	0	6	1	2026-07-07 08:16:11.345082+00	0
+4040	0	2	0	10	0	0	3	2	2026-07-07 08:16:11.353648+00	0
+4041	0	1	0	10	0	0	5	3	2026-07-07 08:16:11.368438+00	0
+4042	0	1	0	10	0	0	6	1	2026-07-07 08:17:11.341098+00	0
+4043	0	2	0	10	0	0	3	2	2026-07-07 08:17:11.355786+00	0
+4044	0	1	0	10	0	0	5	3	2026-07-07 08:17:11.373041+00	0
+4045	0	1	0	10	0	0	6	1	2026-07-07 08:18:11.350435+00	0
+4046	0	2	0	10	0	0	3	2	2026-07-07 08:18:11.364275+00	0
+4047	0	1	0	10	0	0	5	3	2026-07-07 08:18:11.376801+00	0
+4048	0	1	0	10	0	0	6	1	2026-07-07 08:19:11.34758+00	0
+4049	0	2	0	10	0	0	3	2	2026-07-07 08:19:11.359901+00	0
+4050	0	1	0	10	0	0	5	3	2026-07-07 08:19:11.373462+00	0
+4051	0	1	0	10	0	0	6	1	2026-07-07 08:22:28.971604+00	0
+4052	0	1	0	10	0	0	6	1	2026-07-07 08:22:28.971604+00	0
+4053	0	2	0	10	0	0	3	2	2026-07-07 08:22:29.038648+00	0
+4054	0	2	0	10	0	0	3	2	2026-07-07 08:22:29.038648+00	0
+4055	0	1	0	10	0	0	5	3	2026-07-07 08:22:29.05783+00	0
+4056	0	1	0	10	0	0	5	3	2026-07-07 08:22:29.059692+00	0
+4057	0	1	0	10	0	0	6	1	2026-07-07 08:23:28.801768+00	0
+4058	0	2	0	10	0	0	3	2	2026-07-07 08:23:28.815825+00	0
+4059	0	1	0	10	0	0	5	3	2026-07-07 08:23:28.829409+00	0
+4060	0	1	0	38.333333333333336	33.33333333333333	2	4	1	2026-07-07 08:24:28.80806+00	33.33333333333333
+4061	0	2	0	10	0	0	3	2	2026-07-07 08:24:28.819741+00	0
+4062	0	1	0	44	40	2	3	3	2026-07-07 08:24:28.829778+00	40
+4063	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:25:28.798301+00	83.33333333333334
+4064	0	2	0	10	0	0	3	2	2026-07-07 08:25:28.819184+00	0
+4065	0	1	0	95	200	10	0	3	2026-07-07 08:25:28.829909+00	100
+4066	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:26:28.798953+00	83.33333333333334
+4067	0	2	0	10	0	0	3	2	2026-07-07 08:26:28.814543+00	0
+4068	0	1	0	95	200	10	0	3	2026-07-07 08:26:28.826505+00	100
+4069	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:27:28.792166+00	83.33333333333334
+4070	0	2	0	10	0	0	3	2	2026-07-07 08:27:28.803888+00	0
+4071	0	1	0	95	200	10	0	3	2026-07-07 08:27:28.812593+00	100
+4072	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:28:28.801353+00	83.33333333333334
+4073	0	2	0	10	0	0	3	2	2026-07-07 08:28:28.81472+00	0
+4074	0	1	0	95	200	10	0	3	2026-07-07 08:28:28.823763+00	100
+4075	0	1	0	66.66666666666667	133.33333333333331	8	2	1	2026-07-07 08:29:28.805019+00	66.66666666666666
+4076	0	2	0	10	0	0	3	2	2026-07-07 08:29:28.812134+00	0
+4077	0	1	0	61	120	6	2	3	2026-07-07 08:29:28.820069+00	60
+4078	0	1	0	52.5	66.66666666666666	4	3	1	2026-07-07 08:30:28.803313+00	50
+4079	0	2	0	10	0	0	3	2	2026-07-07 08:30:28.813939+00	0
+4080	0	1	0	44	40	2	3	3	2026-07-07 08:30:28.821708+00	40
+4081	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:31:28.801204+00	83.33333333333334
+4082	0	2	0	10	0	0	3	2	2026-07-07 08:31:28.814474+00	0
+4083	0	1	0	95	200	10	0	3	2026-07-07 08:31:28.82151+00	100
+4084	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:32:28.797397+00	83.33333333333334
+4085	0	2	0	10	0	0	3	2	2026-07-07 08:32:28.807674+00	0
+4086	0	1	0	95	200	10	0	3	2026-07-07 08:32:28.817406+00	100
+4087	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:33:28.793333+00	83.33333333333334
+4088	0	2	0	10	0	0	3	2	2026-07-07 08:33:28.807336+00	0
+4089	0	1	0	95	200	10	0	3	2026-07-07 08:33:28.815172+00	100
+4090	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:34:28.789485+00	83.33333333333334
+4091	0	2	0	10	0	0	3	2	2026-07-07 08:34:28.800753+00	0
+4092	0	1	0	95	200	10	0	3	2026-07-07 08:34:28.814806+00	100
+4108	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:40:28.800942+00	83.33333333333334
+4109	0	2	0	10	0	0	3	2	2026-07-07 08:40:28.812268+00	0
+4110	0	1	0	95	200	10	0	3	2026-07-07 08:40:28.819166+00	100
+4111	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:41:28.797642+00	83.33333333333334
+4112	0	2	0	10	0	0	3	2	2026-07-07 08:41:28.80954+00	0
+4113	0	1	0	95	200	10	0	3	2026-07-07 08:41:28.817748+00	100
+4093	1	1	0	53.333333333333336	66.66666666666666	4	3	1	2026-07-07 08:35:28.788033+00	50
+4094	0	2	0	10	0	0	3	2	2026-07-07 08:35:28.798681+00	0
+4095	0	1	0	61	120	6	2	3	2026-07-07 08:35:28.807344+00	60
+4096	0	1	0	10	0	0	6	1	2026-07-07 08:36:28.805418+00	0
+4097	0	2	0	10	0	0	3	2	2026-07-07 08:36:28.816706+00	0
+4098	0	1	0	10	0	0	5	3	2026-07-07 08:36:28.83256+00	0
+4099	0	1	0	10	0	0	6	1	2026-07-07 08:37:28.797241+00	0
+4100	0	2	0	10	0	0	3	2	2026-07-07 08:37:28.80893+00	0
+4101	0	1	0	10	0	0	5	3	2026-07-07 08:37:28.816216+00	0
+4102	0	1	0	80.83333333333333	133.33333333333331	8	1	1	2026-07-07 08:38:28.794236+00	83.33333333333334
+4103	0	2	0	10	0	0	3	2	2026-07-07 08:38:28.811893+00	0
+4104	0	1	0	95	200	10	0	3	2026-07-07 08:38:28.833453+00	100
+4105	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:39:28.79225+00	83.33333333333334
+4106	0	2	0	10	0	0	3	2	2026-07-07 08:39:28.806041+00	0
+4107	0	1	0	95	200	10	0	3	2026-07-07 08:39:28.818616+00	100
+4114	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:42:28.795018+00	83.33333333333334
+4115	0	2	0	10	0	0	3	2	2026-07-07 08:42:28.806769+00	0
+4116	0	1	0	95	200	10	0	3	2026-07-07 08:42:28.820803+00	100
+4117	0	1	0	10	0	0	6	1	2026-07-07 08:43:28.790917+00	0
+4118	0	2	0	10	0	0	3	2	2026-07-07 08:43:28.8009+00	0
+4119	0	1	0	10	0	0	5	3	2026-07-07 08:43:28.807916+00	0
+4120	0	1	0	10	0	0	6	1	2026-07-07 08:44:28.79609+00	0
+4121	0	2	0	10	0	0	3	2	2026-07-07 08:44:28.804076+00	0
+4122	0	1	0	10	0	0	5	3	2026-07-07 08:44:28.811827+00	0
+4123	0	1	0	10	0	0	6	1	2026-07-07 08:45:28.795744+00	0
+4124	0	2	0	10	0	0	3	2	2026-07-07 08:45:28.807888+00	0
+4125	0	1	0	10	0	0	5	3	2026-07-07 08:45:28.818356+00	0
+4126	0	1	0	24.166666666666668	33.33333333333333	2	5	1	2026-07-07 08:46:28.790067+00	16.666666666666664
+4127	0	2	0	10	0	0	3	2	2026-07-07 08:46:28.800445+00	0
+4128	0	1	0	10	0	0	5	3	2026-07-07 08:46:28.809507+00	0
+4129	0	1	0	24.166666666666668	33.33333333333333	2	5	1	2026-07-07 08:47:28.786908+00	16.666666666666664
+4130	0	2	0	10	0	0	3	2	2026-07-07 08:47:28.800656+00	0
+4131	0	1	0	10	0	0	5	3	2026-07-07 08:47:28.807645+00	0
+4132	0	1	0	24.166666666666668	33.33333333333333	2	5	1	2026-07-07 08:48:28.785151+00	16.666666666666664
+4133	0	2	0	10	0	0	3	2	2026-07-07 08:48:28.796029+00	0
+4134	0	1	0	10	0	0	5	3	2026-07-07 08:48:28.805767+00	0
+4135	0	1	0	24.166666666666668	33.33333333333333	2	5	1	2026-07-07 08:49:28.797402+00	16.666666666666664
+4136	0	2	0	10	0	0	3	2	2026-07-07 08:49:28.805939+00	0
+4137	0	1	0	10	0	0	5	3	2026-07-07 08:49:28.813994+00	0
+4138	0	1	0	24.166666666666668	33.33333333333333	2	5	1	2026-07-07 08:50:28.79212+00	16.666666666666664
+4139	0	2	0	10	0	0	3	2	2026-07-07 08:50:28.804626+00	0
+4140	0	1	0	10	0	0	5	3	2026-07-07 08:50:28.813146+00	0
+4141	0	1	0	24.166666666666668	33.33333333333333	2	5	1	2026-07-07 08:51:28.789394+00	16.666666666666664
+4142	0	2	0	10	0	0	3	2	2026-07-07 08:51:28.799941+00	0
+4143	0	1	0	10	0	0	5	3	2026-07-07 08:51:28.807564+00	0
+4144	0	1	0	24.166666666666668	33.33333333333333	2	5	1	2026-07-07 08:52:28.784055+00	16.666666666666664
+4145	0	2	0	10	0	0	3	2	2026-07-07 08:52:28.794191+00	0
+4146	0	1	0	10	0	0	5	3	2026-07-07 08:52:28.801492+00	0
+4147	0	1	0	24.166666666666668	33.33333333333333	2	5	1	2026-07-07 08:53:28.797071+00	16.666666666666664
+4148	0	2	0	10	0	0	3	2	2026-07-07 08:53:28.80775+00	0
+4149	0	1	0	10	0	0	5	3	2026-07-07 08:53:28.815337+00	0
+4150	0	1	0	24.166666666666668	33.33333333333333	2	5	1	2026-07-07 08:54:28.796456+00	16.666666666666664
+4151	0	2	0	10	0	0	3	2	2026-07-07 08:54:28.811762+00	0
+4152	0	1	0	10	0	0	5	3	2026-07-07 08:54:28.821698+00	0
+4153	0	1	0	24.166666666666668	33.33333333333333	2	5	1	2026-07-07 08:55:28.785244+00	16.666666666666664
+4154	0	2	0	10	0	0	3	2	2026-07-07 08:55:28.796396+00	0
+4155	0	1	0	10	0	0	5	3	2026-07-07 08:55:28.807001+00	0
+4156	1	1	0	25	0	0	5	1	2026-07-07 08:56:28.786352+00	16.666666666666664
+4157	0	2	0	10	0	0	3	2	2026-07-07 08:56:28.798709+00	0
+4158	0	1	0	10	0	0	5	3	2026-07-07 08:56:28.80876+00	0
+4159	1	1	0	25	0	0	5	1	2026-07-07 08:57:28.79798+00	16.666666666666664
+4160	0	2	0	10	0	0	3	2	2026-07-07 08:57:28.811327+00	0
+4161	0	1	0	10	0	0	5	3	2026-07-07 08:57:28.819336+00	0
+4162	1	1	0	25	0	0	5	1	2026-07-07 08:58:28.796217+00	16.666666666666664
+4163	0	2	0	10	0	0	3	2	2026-07-07 08:58:28.807136+00	0
+4164	0	1	0	10	0	0	5	3	2026-07-07 08:58:28.815381+00	0
+4165	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 08:59:28.790839+00	83.33333333333334
+4166	0	2	0	10	0	0	3	2	2026-07-07 08:59:28.798686+00	0
+4167	0	1	0	95	200	10	0	3	2026-07-07 08:59:28.806443+00	100
+4168	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:00:28.788439+00	83.33333333333334
+4169	0	2	0	10	0	0	3	2	2026-07-07 09:00:28.802362+00	0
+4170	0	1	0	95	200	10	0	3	2026-07-07 09:00:28.812009+00	100
+4171	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:01:28.786892+00	83.33333333333334
+4172	0	2	0	10	0	0	3	2	2026-07-07 09:01:28.79783+00	0
+4173	0	1	0	95	200	10	0	3	2026-07-07 09:01:28.806746+00	100
+4174	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:02:28.782578+00	83.33333333333334
+4175	0	2	0	10	0	0	3	2	2026-07-07 09:02:28.800354+00	0
+4176	0	1	0	95	200	10	0	3	2026-07-07 09:02:28.81048+00	100
+4177	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:03:28.78698+00	83.33333333333334
+4178	0	2	0	10	0	0	3	2	2026-07-07 09:03:28.798736+00	0
+4179	0	1	0	95	200	10	0	3	2026-07-07 09:03:28.807387+00	100
+4180	1	1	0	25	0	0	5	1	2026-07-07 09:04:28.786662+00	16.666666666666664
+4181	0	2	0	10	0	0	3	2	2026-07-07 09:04:28.796723+00	0
+4182	0	1	0	10	0	0	5	3	2026-07-07 09:04:28.804733+00	0
+4183	1	1	0	25	0	0	5	1	2026-07-07 09:05:28.783097+00	16.666666666666664
+4184	0	2	0	10	0	0	3	2	2026-07-07 09:05:28.792688+00	0
+4185	0	1	0	10	0	0	5	3	2026-07-07 09:05:28.802031+00	0
+4186	1	1	0	25	0	0	5	1	2026-07-07 09:06:28.779396+00	16.666666666666664
+4187	0	2	0	10	0	0	3	2	2026-07-07 09:06:28.786847+00	0
+4188	0	1	0	10	0	0	5	3	2026-07-07 09:06:28.795024+00	0
+4189	1	1	0	25	0	0	5	1	2026-07-07 09:07:28.780064+00	16.666666666666664
+4190	0	2	0	10	0	0	3	2	2026-07-07 09:07:28.78905+00	0
+4191	0	1	0	10	0	0	5	3	2026-07-07 09:07:28.799373+00	0
+4192	1	1	0	25	0	0	5	1	2026-07-07 09:08:28.788963+00	16.666666666666664
+4193	0	2	0	10	0	0	3	2	2026-07-07 09:08:28.800519+00	0
+4194	0	1	0	10	0	0	5	3	2026-07-07 09:08:28.807233+00	0
+4195	1	1	0	25	0	0	5	1	2026-07-07 09:09:28.781297+00	16.666666666666664
+4196	0	2	0	10	0	0	3	2	2026-07-07 09:09:28.790835+00	0
+4197	0	1	0	10	0	0	5	3	2026-07-07 09:09:28.797723+00	0
+4198	1	1	0	25	0	0	5	1	2026-07-07 09:10:28.780569+00	16.666666666666664
+4199	0	2	0	10	0	0	3	2	2026-07-07 09:10:28.786866+00	0
+4200	0	1	0	10	0	0	5	3	2026-07-07 09:10:28.792929+00	0
+4201	0	1	0	52.5	50	3	3	1	2026-07-07 09:11:28.783347+00	50
+4202	0	2	0	10	0	0	3	2	2026-07-07 09:11:28.796481+00	0
+4203	1	1	0	28	0	0	4	3	2026-07-07 09:11:28.805752+00	20
+4204	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:12:28.791574+00	83.33333333333334
+4205	0	2	0	10	0	0	3	2	2026-07-07 09:12:28.802518+00	0
+4206	0	1	0	95	200	10	0	3	2026-07-07 09:12:28.814477+00	100
+4207	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:13:28.782395+00	83.33333333333334
+4208	0	2	0	10	0	0	3	2	2026-07-07 09:13:28.791281+00	0
+4209	0	1	0	95	200	10	0	3	2026-07-07 09:13:28.800222+00	100
+4210	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:14:28.792076+00	83.33333333333334
+4211	0	2	0	10	0	0	3	2	2026-07-07 09:14:28.805354+00	0
+4212	0	1	0	95	200	10	0	3	2026-07-07 09:14:28.814979+00	100
+4213	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:15:28.7907+00	83.33333333333334
+4214	0	2	0	10	0	0	3	2	2026-07-07 09:15:28.804933+00	0
+4215	0	1	0	95	200	10	0	3	2026-07-07 09:15:28.813566+00	100
+4216	1	1	0	53.333333333333336	66.66666666666666	4	3	1	2026-07-07 09:16:28.775214+00	50
+4217	0	2	0	10	0	0	3	2	2026-07-07 09:16:28.783503+00	0
+4218	0	1	0	95	200	10	0	3	2026-07-07 09:16:28.793745+00	100
+4219	0	1	0	10	0	0	6	1	2026-07-07 09:17:28.787081+00	0
+4220	0	2	0	10	0	0	3	2	2026-07-07 09:17:28.796881+00	0
+4221	0	1	0	10	0	0	5	3	2026-07-07 09:17:28.805053+00	0
+4222	0	1	0	80.83333333333333	150	9	1	1	2026-07-07 09:18:28.783564+00	83.33333333333334
+4223	0	2	0	10	0	0	3	2	2026-07-07 09:18:28.793626+00	0
+4224	0	1	0	95	180	9	0	3	2026-07-07 09:18:28.802612+00	100
+4225	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:19:28.779326+00	83.33333333333334
+4226	0	2	0	10	0	0	3	2	2026-07-07 09:19:28.789693+00	0
+4227	0	1	0	95	200	10	0	3	2026-07-07 09:19:28.797597+00	100
+4228	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:20:28.788939+00	83.33333333333334
+4229	0	2	0	10	0	0	3	2	2026-07-07 09:20:28.798929+00	0
+4230	0	1	0	95	200	10	0	3	2026-07-07 09:20:28.806783+00	100
+4231	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:21:28.789453+00	83.33333333333334
+4232	0	2	0	10	0	0	3	2	2026-07-07 09:21:28.798696+00	0
+4233	0	1	0	95	200	10	0	3	2026-07-07 09:21:28.807549+00	100
+4234	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 09:22:28.771963+00	83.33333333333334
+4235	0	2	0	10	0	0	3	2	2026-07-07 09:22:28.782107+00	0
+4236	0	1	0	95	200	10	0	3	2026-07-07 09:22:28.789282+00	100
+4237	0	1	0	10	0	0	6	1	2026-07-07 09:23:28.784182+00	0
+4238	0	2	0	10	0	0	3	2	2026-07-07 09:23:28.799897+00	0
+4239	0	1	0	10	0	0	5	3	2026-07-07 09:23:28.815594+00	0
+4240	0	1	0	10	0	0	6	1	2026-07-07 09:24:28.777522+00	0
+4241	0	2	0	10	0	0	3	2	2026-07-07 09:24:28.790566+00	0
+4242	0	1	0	10	0	0	5	3	2026-07-07 09:24:28.801109+00	0
+4243	0	1	0	10	0	0	6	1	2026-07-07 09:25:28.788938+00	0
+4244	0	2	0	10	0	0	3	2	2026-07-07 09:25:28.804993+00	0
+4245	0	1	0	10	0	0	5	3	2026-07-07 09:25:28.818097+00	0
+4246	0	1	0	10	0	0	6	1	2026-07-07 09:26:28.789489+00	0
+4247	0	2	0	10	0	0	3	2	2026-07-07 09:26:28.802173+00	0
+4248	0	1	0	10	0	0	5	3	2026-07-07 09:26:28.813564+00	0
+4249	0	1	0	10	0	0	6	1	2026-07-07 09:27:28.782704+00	0
+4250	0	2	0	10	0	0	3	2	2026-07-07 09:27:28.79618+00	0
+4251	0	1	0	10	0	0	5	3	2026-07-07 09:27:28.805969+00	0
+4252	0	1	0	10	0	0	6	1	2026-07-07 09:28:28.779224+00	0
+4253	0	2	0	10	0	0	3	2	2026-07-07 09:28:28.790212+00	0
+4254	0	1	0	10	0	0	5	3	2026-07-07 09:28:28.797873+00	0
+4255	0	1	0	10	0	0	6	1	2026-07-07 09:29:28.7773+00	0
+4256	0	2	0	10	0	0	3	2	2026-07-07 09:29:28.78826+00	0
+4257	0	1	0	10	0	0	5	3	2026-07-07 09:29:28.796947+00	0
+4258	0	1	0	10	0	0	6	1	2026-07-07 09:30:28.779018+00	0
+4259	0	2	0	10	0	0	3	2	2026-07-07 09:30:28.792333+00	0
+4260	0	1	0	10	0	0	5	3	2026-07-07 09:30:28.800063+00	0
+4261	0	1	0	10	0	0	6	1	2026-07-07 09:31:28.782982+00	0
+4262	0	2	0	10	0	0	3	2	2026-07-07 09:31:28.799549+00	0
+4263	0	1	0	10	0	0	5	3	2026-07-07 09:31:28.811733+00	0
+4264	0	1	0	10	0	0	6	1	2026-07-07 09:32:28.777308+00	0
+4265	0	2	0	10	0	0	3	2	2026-07-07 09:32:28.789123+00	0
+4266	0	1	0	10	0	0	5	3	2026-07-07 09:32:28.798476+00	0
+4267	0	1	0	10	0	0	6	1	2026-07-07 09:33:28.783548+00	0
+4268	0	2	0	10	0	0	3	2	2026-07-07 09:33:28.795865+00	0
+4269	0	1	0	10	0	0	5	3	2026-07-07 09:33:28.804573+00	0
+4270	0	1	0	10	0	0	6	1	2026-07-07 09:34:28.77573+00	0
+4271	0	2	0	10	0	0	3	2	2026-07-07 09:34:28.785157+00	0
+4272	0	1	0	10	0	0	5	3	2026-07-07 09:34:28.791944+00	0
+4273	0	1	0	10	0	0	6	1	2026-07-07 09:35:28.784291+00	0
+4274	0	2	0	10	0	0	3	2	2026-07-07 09:35:28.800452+00	0
+4275	0	1	0	10	0	0	5	3	2026-07-07 09:35:28.810933+00	0
+4276	0	1	0	10	0	0	6	1	2026-07-07 09:36:28.785034+00	0
+4277	0	2	0	10	0	0	3	2	2026-07-07 09:36:28.800107+00	0
+4278	0	1	0	10	0	0	5	3	2026-07-07 09:36:28.808415+00	0
+4279	0	1	0	10	0	0	6	1	2026-07-07 09:37:28.779027+00	0
+4280	0	2	0	10	0	0	3	2	2026-07-07 09:37:28.79169+00	0
+4281	0	1	0	10	0	0	5	3	2026-07-07 09:37:28.801005+00	0
+4282	0	1	0	10	0	0	6	1	2026-07-07 09:38:28.772019+00	0
+4283	0	2	0	10	0	0	3	2	2026-07-07 09:38:28.77975+00	0
+4284	0	1	0	10	0	0	5	3	2026-07-07 09:38:28.787695+00	0
+4285	0	1	0	10	0	0	6	1	2026-07-07 09:39:28.766324+00	0
+4286	0	2	0	10	0	0	3	2	2026-07-07 09:39:28.778148+00	0
+4287	0	1	0	10	0	0	5	3	2026-07-07 09:39:28.789654+00	0
+4288	0	1	0	10	0	0	6	1	2026-07-07 09:40:28.783976+00	0
+4289	0	2	0	10	0	0	3	2	2026-07-07 09:40:28.795486+00	0
+4290	0	1	0	10	0	0	5	3	2026-07-07 09:40:28.803942+00	0
+4291	0	1	0	10	0	0	6	1	2026-07-07 09:41:28.76591+00	0
+4292	0	2	0	10	0	0	3	2	2026-07-07 09:41:28.77721+00	0
+4293	0	1	0	10	0	0	5	3	2026-07-07 09:41:28.785431+00	0
+4294	0	1	0	10	0	0	6	1	2026-07-07 09:42:28.775237+00	0
+4295	0	2	0	10	0	0	3	2	2026-07-07 09:42:28.788451+00	0
+4296	0	1	0	10	0	0	5	3	2026-07-07 09:42:28.796999+00	0
+4297	0	1	0	10	0	0	6	1	2026-07-07 09:43:28.78244+00	0
+4298	0	2	0	10	0	0	3	2	2026-07-07 09:43:28.794945+00	0
+4299	0	1	0	10	0	0	5	3	2026-07-07 09:43:28.807336+00	0
+4300	0	1	0	10	0	0	6	1	2026-07-07 09:44:28.769906+00	0
+4301	0	2	0	10	0	0	3	2	2026-07-07 09:44:28.782881+00	0
+4302	0	1	0	10	0	0	5	3	2026-07-07 09:44:28.791046+00	0
+4303	0	1	0	10	0	0	6	1	2026-07-07 09:45:28.773908+00	0
+4304	0	2	0	10	0	0	3	2	2026-07-07 09:45:28.783729+00	0
+4305	0	1	0	10	0	0	5	3	2026-07-07 09:45:28.791229+00	0
+4306	0	1	0	10	0	0	6	1	2026-07-07 09:46:28.769351+00	0
+4307	0	2	0	10	0	0	3	2	2026-07-07 09:46:28.781639+00	0
+4308	0	1	0	10	0	0	5	3	2026-07-07 09:46:28.795399+00	0
+4309	0	1	0	10	0	0	6	1	2026-07-07 09:47:28.777753+00	0
+4310	0	2	0	10	0	0	3	2	2026-07-07 09:47:28.788699+00	0
+4311	0	1	0	10	0	0	5	3	2026-07-07 09:47:28.796792+00	0
+4312	0	1	0	10	0	0	6	1	2026-07-07 09:48:28.7729+00	0
+4313	0	2	0	10	0	0	3	2	2026-07-07 09:48:28.782714+00	0
+4314	0	1	0	10	0	0	5	3	2026-07-07 09:48:28.790741+00	0
+4315	0	1	0	10	0	0	6	1	2026-07-07 09:49:28.760998+00	0
+4316	0	2	0	10	0	0	3	2	2026-07-07 09:49:28.771393+00	0
+4317	0	1	0	10	0	0	5	3	2026-07-07 09:49:28.779765+00	0
+4318	0	1	0	10	0	0	6	1	2026-07-07 09:50:28.765739+00	0
+4319	0	2	0	10	0	0	3	2	2026-07-07 09:50:28.77664+00	0
+4320	0	1	0	10	0	0	5	3	2026-07-07 09:50:28.78391+00	0
+4321	0	1	0	10	0	0	6	1	2026-07-07 09:51:28.780634+00	0
+4322	0	2	0	10	0	0	3	2	2026-07-07 09:51:28.793671+00	0
+4323	0	1	0	10	0	0	5	3	2026-07-07 09:51:28.801468+00	0
+4324	0	1	0	10	0	0	6	1	2026-07-07 09:52:28.773433+00	0
+4325	0	2	0	10	0	0	3	2	2026-07-07 09:52:28.787036+00	0
+4326	0	1	0	10	0	0	5	3	2026-07-07 09:52:28.797199+00	0
+4327	0	1	0	10	0	0	6	1	2026-07-07 09:53:28.77117+00	0
+4328	0	2	0	10	0	0	3	2	2026-07-07 09:53:28.783957+00	0
+4329	0	1	0	10	0	0	5	3	2026-07-07 09:53:28.793395+00	0
+4330	0	1	0	10	0	0	6	1	2026-07-07 09:54:28.774902+00	0
+4331	0	2	0	10	0	0	3	2	2026-07-07 09:54:28.786694+00	0
+4332	0	1	0	10	0	0	5	3	2026-07-07 09:54:28.798586+00	0
+4333	0	1	0	10	0	0	6	1	2026-07-07 09:55:28.781201+00	0
+4334	0	2	0	10	0	0	3	2	2026-07-07 09:55:28.793912+00	0
+4335	0	1	0	10	0	0	5	3	2026-07-07 09:55:28.801866+00	0
+4336	0	1	0	10	0	0	6	1	2026-07-07 09:56:28.767773+00	0
+4337	0	2	0	10	0	0	3	2	2026-07-07 09:56:28.778811+00	0
+4338	0	1	0	10	0	0	5	3	2026-07-07 09:56:28.786285+00	0
+4339	0	1	0	10	0	0	6	1	2026-07-07 09:57:28.764653+00	0
+4340	0	2	0	10	0	0	3	2	2026-07-07 09:57:28.774624+00	0
+4341	0	1	0	10	0	0	5	3	2026-07-07 09:57:28.782021+00	0
+4342	0	1	0	10	0	0	6	1	2026-07-07 09:58:28.772687+00	0
+4343	0	2	0	10	0	0	3	2	2026-07-07 09:58:28.783253+00	0
+4344	0	1	0	10	0	0	5	3	2026-07-07 09:58:28.790308+00	0
+4345	0	1	0	10	0	0	6	1	2026-07-07 09:59:28.761666+00	0
+4346	0	2	0	10	0	0	3	2	2026-07-07 09:59:28.7704+00	0
+4347	0	1	0	10	0	0	5	3	2026-07-07 09:59:28.778489+00	0
+4348	0	1	0	10	0	0	6	1	2026-07-07 10:00:28.771221+00	0
+4349	0	2	0	10	0	0	3	2	2026-07-07 10:00:28.781388+00	0
+4350	0	1	0	10	0	0	5	3	2026-07-07 10:00:28.788331+00	0
+4351	0	1	0	10	0	0	6	1	2026-07-07 10:01:28.771156+00	0
+4352	0	2	0	10	0	0	3	2	2026-07-07 10:01:28.78008+00	0
+4353	0	1	0	10	0	0	5	3	2026-07-07 10:01:28.786384+00	0
+4354	0	1	0	10	0	0	6	1	2026-07-07 10:02:28.765579+00	0
+4355	0	2	0	10	0	0	3	2	2026-07-07 10:02:28.77621+00	0
+4356	0	1	0	10	0	0	5	3	2026-07-07 10:02:28.792717+00	0
+4357	0	1	0	10	0	0	6	1	2026-07-07 10:03:28.772684+00	0
+4358	0	2	0	10	0	0	3	2	2026-07-07 10:03:28.782233+00	0
+4359	0	1	0	10	0	0	5	3	2026-07-07 10:03:28.789682+00	0
+4360	0	1	0	10	0	0	6	1	2026-07-07 10:04:28.76342+00	0
+4361	0	2	0	10	0	0	3	2	2026-07-07 10:04:28.773795+00	0
+4362	0	1	0	10	0	0	5	3	2026-07-07 10:04:28.782116+00	0
+4363	0	1	0	10	0	0	6	1	2026-07-07 10:05:28.760885+00	0
+4364	0	2	0	10	0	0	3	2	2026-07-07 10:05:28.770996+00	0
+4365	0	1	0	10	0	0	5	3	2026-07-07 10:05:28.77752+00	0
+4366	0	1	0	10	0	0	6	1	2026-07-07 10:06:28.768812+00	0
+4367	0	2	0	10	0	0	3	2	2026-07-07 10:06:28.777885+00	0
+4368	0	1	0	10	0	0	5	3	2026-07-07 10:06:28.78298+00	0
+4369	0	1	0	10	0	0	6	1	2026-07-07 10:07:28.775439+00	0
+4370	0	2	0	10	0	0	3	2	2026-07-07 10:07:28.787182+00	0
+4371	0	1	0	10	0	0	5	3	2026-07-07 10:07:28.797579+00	0
+4372	0	1	0	10	0	0	6	1	2026-07-07 10:08:28.757766+00	0
+4373	0	2	0	10	0	0	3	2	2026-07-07 10:08:28.767198+00	0
+4374	0	1	0	10	0	0	5	3	2026-07-07 10:08:28.774814+00	0
+4375	0	1	0	10	0	0	6	1	2026-07-07 10:09:28.761461+00	0
+4376	0	2	0	10	0	0	3	2	2026-07-07 10:09:28.771071+00	0
+4377	0	1	0	10	0	0	5	3	2026-07-07 10:09:28.78054+00	0
+4378	0	1	0	10	0	0	6	1	2026-07-07 10:10:28.768961+00	0
+4379	0	2	0	10	0	0	3	2	2026-07-07 10:10:28.782211+00	0
+4380	0	1	0	10	0	0	5	3	2026-07-07 10:10:28.792627+00	0
+4381	0	1	0	10	0	0	6	1	2026-07-07 10:11:28.764558+00	0
+4382	0	2	0	10	0	0	3	2	2026-07-07 10:11:28.780655+00	0
+4383	0	1	0	10	0	0	5	3	2026-07-07 10:11:28.794102+00	0
+4384	0	1	0	10	0	0	6	1	2026-07-07 10:12:28.765923+00	0
+4385	0	2	0	10	0	0	3	2	2026-07-07 10:12:28.775892+00	0
+4386	0	1	0	10	0	0	5	3	2026-07-07 10:12:28.78355+00	0
+4387	0	1	0	10	0	0	6	1	2026-07-07 10:13:28.760467+00	0
+4388	0	2	0	10	0	0	3	2	2026-07-07 10:13:28.770973+00	0
+4389	0	1	0	10	0	0	5	3	2026-07-07 10:13:28.77816+00	0
+4390	0	1	0	10	0	0	6	1	2026-07-07 10:14:28.752754+00	0
+4391	0	2	0	10	0	0	3	2	2026-07-07 10:14:28.763065+00	0
+4392	0	1	0	10	0	0	5	3	2026-07-07 10:14:28.770105+00	0
+4393	0	1	0	10	0	0	6	1	2026-07-07 10:15:28.763353+00	0
+4394	0	2	0	10	0	0	3	2	2026-07-07 10:15:28.775488+00	0
+4395	0	1	0	10	0	0	5	3	2026-07-07 10:15:28.782145+00	0
+4396	0	1	0	10	0	0	6	1	2026-07-07 10:16:28.748313+00	0
+4397	0	2	0	10	0	0	3	2	2026-07-07 10:16:28.756968+00	0
+4398	0	1	0	10	0	0	5	3	2026-07-07 10:16:28.764402+00	0
+4399	0	1	0	10	0	0	6	1	2026-07-07 10:17:28.752483+00	0
+4400	0	2	0	10	0	0	3	2	2026-07-07 10:17:28.762975+00	0
+4401	0	1	0	10	0	0	5	3	2026-07-07 10:17:28.772587+00	0
+4402	0	1	0	10	0	0	6	1	2026-07-07 10:18:28.74929+00	0
+4403	0	2	0	10	0	0	3	2	2026-07-07 10:18:28.757588+00	0
+4404	0	1	0	10	0	0	5	3	2026-07-07 10:18:28.765523+00	0
+4405	0	1	0	10	0	0	6	1	2026-07-07 10:19:28.761202+00	0
+4406	0	2	0	10	0	0	3	2	2026-07-07 10:19:28.772554+00	0
+4407	0	1	0	10	0	0	5	3	2026-07-07 10:19:28.779171+00	0
+4408	0	1	0	10	0	0	6	1	2026-07-07 10:20:28.749853+00	0
+4409	0	2	0	10	0	0	3	2	2026-07-07 10:20:28.757599+00	0
+4410	0	1	0	10	0	0	5	3	2026-07-07 10:20:28.766789+00	0
+4411	0	1	0	10	0	0	6	1	2026-07-07 10:21:28.749311+00	0
+4412	0	2	0	10	0	0	3	2	2026-07-07 10:21:28.758283+00	0
+4413	0	1	0	10	0	0	5	3	2026-07-07 10:21:28.765158+00	0
+4414	0	1	0	10	0	0	6	1	2026-07-07 10:22:28.752344+00	0
+4415	0	2	0	10	0	0	3	2	2026-07-07 10:22:28.759609+00	0
+4416	0	1	0	10	0	0	5	3	2026-07-07 10:22:28.767027+00	0
+4417	0	1	0	10	0	0	6	1	2026-07-07 10:23:28.748678+00	0
+4418	0	2	0	10	0	0	3	2	2026-07-07 10:23:28.758304+00	0
+4419	0	1	0	10	0	0	5	3	2026-07-07 10:23:28.765157+00	0
+4420	0	1	0	10	0	0	6	1	2026-07-07 10:24:28.754231+00	0
+4421	0	2	0	10	0	0	3	2	2026-07-07 10:24:28.765377+00	0
+4422	0	1	0	10	0	0	5	3	2026-07-07 10:24:28.774885+00	0
+4423	0	1	0	10	0	0	6	1	2026-07-07 10:25:28.760099+00	0
+4424	0	2	0	10	0	0	3	2	2026-07-07 10:25:28.772614+00	0
+4425	0	1	0	10	0	0	5	3	2026-07-07 10:25:28.779854+00	0
+4426	0	1	0	10	0	0	6	1	2026-07-07 10:26:28.760127+00	0
+4427	0	2	0	10	0	0	3	2	2026-07-07 10:26:28.773169+00	0
+4428	0	1	0	10	0	0	5	3	2026-07-07 10:26:28.780578+00	0
+4429	0	1	0	10	0	0	6	1	2026-07-07 10:27:28.749636+00	0
+4430	0	2	0	10	0	0	3	2	2026-07-07 10:27:28.758596+00	0
+4431	0	1	0	10	0	0	5	3	2026-07-07 10:27:28.764825+00	0
+4432	0	1	0	10	0	0	6	1	2026-07-07 10:28:28.757898+00	0
+4433	0	2	0	10	0	0	3	2	2026-07-07 10:28:28.772148+00	0
+4434	0	1	0	10	0	0	5	3	2026-07-07 10:28:28.779618+00	0
+4435	0	1	0	10	0	0	6	1	2026-07-07 10:29:28.749116+00	0
+4436	0	2	0	10	0	0	3	2	2026-07-07 10:29:28.755618+00	0
+4437	0	1	0	10	0	0	5	3	2026-07-07 10:29:28.761897+00	0
+4438	0	1	0	10	0	0	6	1	2026-07-07 10:30:28.7534+00	0
+4439	0	2	0	10	0	0	3	2	2026-07-07 10:30:28.765552+00	0
+4440	0	1	0	10	0	0	5	3	2026-07-07 10:30:28.773032+00	0
+4441	0	1	0	10	0	0	6	1	2026-07-07 10:31:28.754736+00	0
+4442	0	2	0	10	0	0	3	2	2026-07-07 10:31:28.765787+00	0
+4443	0	1	0	10	0	0	5	3	2026-07-07 10:31:28.773373+00	0
+4444	0	1	0	10	0	0	6	1	2026-07-07 10:32:28.757572+00	0
+4445	0	2	0	10	0	0	3	2	2026-07-07 10:32:28.767914+00	0
+4446	0	1	0	10	0	0	5	3	2026-07-07 10:32:28.776552+00	0
+4447	0	1	0	10	0	0	6	1	2026-07-07 10:33:28.751683+00	0
+4448	0	2	0	10	0	0	3	2	2026-07-07 10:33:28.762505+00	0
+4449	0	1	0	10	0	0	5	3	2026-07-07 10:33:28.770116+00	0
+4450	0	1	0	10	0	0	6	1	2026-07-07 10:34:28.747956+00	0
+4451	0	2	0	10	0	0	3	2	2026-07-07 10:34:28.754833+00	0
+4452	0	1	0	10	0	0	5	3	2026-07-07 10:34:28.761939+00	0
+4453	0	1	0	10	0	0	6	1	2026-07-07 10:35:28.762486+00	0
+4454	0	2	0	10	0	0	3	2	2026-07-07 10:35:28.775255+00	0
+4455	0	1	0	10	0	0	5	3	2026-07-07 10:35:28.780752+00	0
+4456	0	1	0	10	0	0	6	1	2026-07-07 10:36:28.757263+00	0
+4457	0	2	0	10	0	0	3	2	2026-07-07 10:36:28.766717+00	0
+4458	0	1	0	10	0	0	5	3	2026-07-07 10:36:28.773627+00	0
+4459	0	1	0	10	0	0	6	1	2026-07-07 10:37:28.747228+00	0
+4460	0	2	0	10	0	0	3	2	2026-07-07 10:37:28.754097+00	0
+4461	0	1	0	10	0	0	5	3	2026-07-07 10:37:28.760184+00	0
+4462	0	1	0	10	0	0	6	1	2026-07-07 10:38:28.755481+00	0
+4463	0	2	0	10	0	0	3	2	2026-07-07 10:38:28.765749+00	0
+4464	0	1	0	10	0	0	5	3	2026-07-07 10:38:28.772586+00	0
+4465	0	1	0	10	0	0	6	1	2026-07-07 10:39:28.747719+00	0
+4466	0	2	0	10	0	0	3	2	2026-07-07 10:39:28.758643+00	0
+4467	0	1	0	10	0	0	5	3	2026-07-07 10:39:28.765895+00	0
+4468	0	1	0	10	0	0	6	1	2026-07-07 10:40:28.745008+00	0
+4469	0	2	0	10	0	0	3	2	2026-07-07 10:40:28.760547+00	0
+4470	0	1	0	10	0	0	5	3	2026-07-07 10:40:28.768197+00	0
+4471	0	1	0	10	0	0	6	1	2026-07-07 10:41:28.760448+00	0
+4472	0	2	0	10	0	0	3	2	2026-07-07 10:41:28.772486+00	0
+4473	0	1	0	10	0	0	5	3	2026-07-07 10:41:28.78094+00	0
+4474	0	1	0	10	0	0	6	1	2026-07-07 10:42:28.746229+00	0
+4475	0	2	0	10	0	0	3	2	2026-07-07 10:42:28.75546+00	0
+4476	0	1	0	10	0	0	5	3	2026-07-07 10:42:28.761822+00	0
+4477	0	1	0	10	0	0	6	1	2026-07-07 10:43:28.739323+00	0
+4478	0	2	0	10	0	0	3	2	2026-07-07 10:43:28.749121+00	0
+4479	0	1	0	10	0	0	5	3	2026-07-07 10:43:28.756685+00	0
+4480	0	1	0	10	0	0	6	1	2026-07-07 10:44:28.756826+00	0
+4481	0	2	0	10	0	0	3	2	2026-07-07 10:44:28.767927+00	0
+4482	0	1	0	10	0	0	5	3	2026-07-07 10:44:28.777651+00	0
+4483	0	1	0	10	0	0	6	1	2026-07-07 10:45:28.742657+00	0
+4484	0	2	0	10	0	0	3	2	2026-07-07 10:45:28.761837+00	0
+4485	0	1	0	10	0	0	5	3	2026-07-07 10:45:28.767958+00	0
+4486	0	1	0	10	0	0	6	1	2026-07-07 10:46:28.742177+00	0
+4487	0	2	0	10	0	0	3	2	2026-07-07 10:46:28.75156+00	0
+4488	0	1	0	10	0	0	5	3	2026-07-07 10:46:28.758767+00	0
+4489	0	1	0	10	0	0	6	1	2026-07-07 10:47:28.738946+00	0
+4490	0	2	0	10	0	0	3	2	2026-07-07 10:47:28.749092+00	0
+4491	0	1	0	10	0	0	5	3	2026-07-07 10:47:28.755056+00	0
+4492	0	1	0	10	0	0	6	1	2026-07-07 10:48:28.744297+00	0
+4493	0	2	0	10	0	0	3	2	2026-07-07 10:48:28.753844+00	0
+4494	0	1	0	10	0	0	5	3	2026-07-07 10:48:28.76136+00	0
+4495	0	1	0	10	0	0	6	1	2026-07-07 10:49:28.748213+00	0
+4496	0	2	0	10	0	0	3	2	2026-07-07 10:49:28.758921+00	0
+4497	0	1	0	10	0	0	5	3	2026-07-07 10:49:28.766372+00	0
+4498	0	1	0	10	0	0	6	1	2026-07-07 10:50:28.740172+00	0
+4499	0	2	0	10	0	0	3	2	2026-07-07 10:50:28.757747+00	0
+4500	0	1	0	10	0	0	5	3	2026-07-07 10:50:28.776387+00	0
+4501	0	1	0	24.166666666666668	16.666666666666664	1	5	1	2026-07-07 10:51:28.743098+00	16.666666666666664
+4502	0	2	0	10	0	0	3	2	2026-07-07 10:51:28.759631+00	0
+4503	1	1	0	28	0	0	4	3	2026-07-07 10:51:28.773529+00	20
+4504	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 10:52:28.74307+00	83.33333333333334
+4505	0	2	0	10	0	0	3	2	2026-07-07 10:52:28.760176+00	0
+4506	0	1	0	95	200	10	0	3	2026-07-07 10:52:28.772746+00	100
+4507	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 10:53:28.737994+00	83.33333333333334
+4508	0	2	0	10	0	0	3	2	2026-07-07 10:53:28.750491+00	0
+4509	0	1	0	95	200	10	0	3	2026-07-07 10:53:28.759893+00	100
+4510	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 10:54:28.73523+00	83.33333333333334
+4511	0	2	0	10	0	0	3	2	2026-07-07 10:54:28.74563+00	0
+4512	0	1	0	95	200	10	0	3	2026-07-07 10:54:28.754294+00	100
+4513	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 10:55:28.739061+00	83.33333333333334
+4514	0	2	0	10	0	0	3	2	2026-07-07 10:55:28.75624+00	0
+4515	0	1	0	95	200	10	0	3	2026-07-07 10:55:28.772208+00	100
+4516	0	1	0	80.83333333333333	166.66666666666669	10	1	1	2026-07-07 10:56:28.743376+00	83.33333333333334
+4517	0	2	0	10	0	0	3	2	2026-07-07 10:56:28.76411+00	0
+4518	0	1	0	95	200	10	0	3	2026-07-07 10:56:28.774938+00	100
+4519	0	1	0	10	0	0	6	1	2026-07-07 10:57:28.744528+00	0
+4520	0	2	0	10	0	0	3	2	2026-07-07 10:57:28.755356+00	0
+4521	0	1	0	10	0	0	5	3	2026-07-07 10:57:28.762416+00	0
+4522	0	1	0	10	0	0	6	1	2026-07-07 10:58:28.745798+00	0
+4523	0	2	0	10	0	0	3	2	2026-07-07 10:58:28.76209+00	0
+4524	0	1	0	10	0	0	5	3	2026-07-07 10:58:28.772874+00	0
+4525	0	1	0	10	0	0	6	1	2026-07-07 10:59:28.742133+00	0
+4526	0	2	0	10	0	0	3	2	2026-07-07 10:59:28.75943+00	0
+4527	0	1	0	10	0	0	5	3	2026-07-07 10:59:28.776115+00	0
+4528	0	1	0	10	0	0	6	1	2026-07-07 11:00:28.737764+00	0
+4529	0	2	0	10	0	0	3	2	2026-07-07 11:00:28.751394+00	0
+4530	0	1	0	10	0	0	5	3	2026-07-07 11:00:28.761832+00	0
+4531	0	1	0	10	0	0	6	1	2026-07-07 11:01:28.738248+00	0
+4532	0	2	0	10	0	0	3	2	2026-07-07 11:01:28.751473+00	0
+4533	0	1	0	10	0	0	5	3	2026-07-07 11:01:28.7612+00	0
+4534	0	1	0	10	0	0	6	1	2026-07-07 11:02:28.737826+00	0
+4535	0	2	0	10	0	0	3	2	2026-07-07 11:02:28.750259+00	0
+4536	0	1	0	10	0	0	5	3	2026-07-07 11:02:28.764057+00	0
+4537	0	1	0	10	0	0	6	1	2026-07-07 11:03:28.731201+00	0
+4538	0	2	0	10	0	0	3	2	2026-07-07 11:03:28.742708+00	0
+4539	0	1	0	10	0	0	5	3	2026-07-07 11:03:28.754116+00	0
+4540	0	1	0	10	0	0	6	1	2026-07-07 11:04:28.733429+00	0
+4541	0	2	0	10	0	0	3	2	2026-07-07 11:04:28.746764+00	0
+4542	0	1	0	10	0	0	5	3	2026-07-07 11:04:28.757265+00	0
+4543	0	1	0	10	0	0	6	1	2026-07-07 11:05:28.741901+00	0
+4544	0	2	0	10	0	0	3	2	2026-07-07 11:05:28.753401+00	0
+4545	0	1	0	10	0	0	5	3	2026-07-07 11:05:28.762361+00	0
+4546	0	1	0	10	0	0	6	1	2026-07-07 11:06:28.73654+00	0
+4547	0	2	0	10	0	0	3	2	2026-07-07 11:06:28.747874+00	0
+4548	0	1	0	10	0	0	5	3	2026-07-07 11:06:28.757457+00	0
+4549	0	1	0	10	0	0	6	1	2026-07-07 11:07:28.734754+00	0
+4550	0	2	0	10	0	0	3	2	2026-07-07 11:07:28.745269+00	0
+4551	0	1	0	10	0	0	5	3	2026-07-07 11:07:28.752473+00	0
+4552	0	1	0	10	0	0	6	1	2026-07-07 11:08:28.744232+00	0
+4553	0	2	0	10	0	0	3	2	2026-07-07 11:08:28.754897+00	0
+4554	0	1	0	10	0	0	5	3	2026-07-07 11:08:28.762283+00	0
+4555	0	1	0	10	0	0	6	1	2026-07-07 11:09:28.731622+00	0
+4556	0	2	0	10	0	0	3	2	2026-07-07 11:09:28.742884+00	0
+4557	0	1	0	10	0	0	5	3	2026-07-07 11:09:28.751784+00	0
+4558	0	1	0	10	0	0	6	1	2026-07-07 11:10:28.750705+00	0
+4559	0	2	0	10	0	0	3	2	2026-07-07 11:10:28.76593+00	0
+4560	0	1	0	10	0	0	5	3	2026-07-07 11:10:28.775845+00	0
+4561	0	1	0	10	0	0	6	1	2026-07-07 11:11:28.741148+00	0
+4562	0	2	0	10	0	0	3	2	2026-07-07 11:11:28.750601+00	0
+4563	0	1	0	10	0	0	5	3	2026-07-07 11:11:28.759049+00	0
+4564	0	1	0	10	0	0	6	1	2026-07-07 11:12:28.738385+00	0
+4565	0	2	0	10	0	0	3	2	2026-07-07 11:12:28.746067+00	0
+4566	0	1	0	10	0	0	5	3	2026-07-07 11:12:28.754136+00	0
+4567	0	1	0	10	0	0	6	1	2026-07-07 11:13:28.74573+00	0
+4568	0	2	0	10	0	0	3	2	2026-07-07 11:13:28.757083+00	0
+4569	0	1	0	10	0	0	5	3	2026-07-07 11:13:28.764642+00	0
+4570	0	1	0	10	0	0	6	1	2026-07-07 11:14:28.742456+00	0
+4571	0	2	0	10	0	0	3	2	2026-07-07 11:14:28.754947+00	0
+4572	0	1	0	10	0	0	5	3	2026-07-07 11:14:28.761884+00	0
+4573	0	1	0	10	0	0	6	1	2026-07-07 11:15:28.73153+00	0
+4574	0	2	0	10	0	0	3	2	2026-07-07 11:15:28.743138+00	0
+4575	0	1	0	10	0	0	5	3	2026-07-07 11:15:28.751803+00	0
+4576	0	1	0	10	0	0	6	1	2026-07-07 11:16:28.736122+00	0
+4577	0	2	0	10	0	0	3	2	2026-07-07 11:16:28.745018+00	0
+4578	0	1	0	10	0	0	5	3	2026-07-07 11:16:28.752991+00	0
+4579	0	1	0	10	0	0	6	1	2026-07-07 11:17:28.735163+00	0
+4580	0	2	0	10	0	0	3	2	2026-07-07 11:17:28.744312+00	0
+4581	0	1	0	10	0	0	5	3	2026-07-07 11:17:28.751453+00	0
+4582	0	1	0	10	0	0	6	1	2026-07-07 11:18:28.722503+00	0
+4583	0	2	0	10	0	0	3	2	2026-07-07 11:18:28.73253+00	0
+4584	0	1	0	10	0	0	5	3	2026-07-07 11:18:28.738174+00	0
+4585	0	1	0	10	0	0	6	1	2026-07-07 11:19:28.729422+00	0
+4586	0	2	0	10	0	0	3	2	2026-07-07 11:19:28.741052+00	0
+4587	0	1	0	10	0	0	5	3	2026-07-07 11:19:28.751066+00	0
+4588	0	1	0	10	0	0	6	1	2026-07-07 11:20:28.728073+00	0
+4589	0	2	0	10	0	0	3	2	2026-07-07 11:20:28.742855+00	0
+4590	0	1	0	10	0	0	5	3	2026-07-07 11:20:28.757054+00	0
+4591	0	1	0	10	0	0	6	1	2026-07-07 11:21:28.724397+00	0
+4592	0	2	0	10	0	0	3	2	2026-07-07 11:21:28.733663+00	0
+4593	0	1	0	10	0	0	5	3	2026-07-07 11:21:28.739784+00	0
+4594	0	1	0	10	0	0	6	1	2026-07-07 11:22:28.729889+00	0
+4595	0	2	0	10	0	0	3	2	2026-07-07 11:22:28.739838+00	0
+4596	0	1	0	10	0	0	5	3	2026-07-07 11:22:28.747276+00	0
+4597	0	1	0	10	0	0	6	1	2026-07-07 11:23:28.730027+00	0
+4598	0	2	0	10	0	0	3	2	2026-07-07 11:23:28.743129+00	0
+4599	0	1	0	10	0	0	5	3	2026-07-07 11:23:28.750713+00	0
+4600	0	1	0	10	0	0	6	1	2026-07-07 11:24:28.726448+00	0
+4601	0	2	0	10	0	0	3	2	2026-07-07 11:24:28.741936+00	0
+4602	0	1	0	10	0	0	5	3	2026-07-07 11:24:28.749938+00	0
+4603	0	1	0	10	0	0	6	1	2026-07-07 11:25:28.733193+00	0
+4604	0	2	0	10	0	0	3	2	2026-07-07 11:25:28.757427+00	0
+4605	0	1	0	10	0	0	5	3	2026-07-07 11:25:28.769483+00	0
+4606	0	1	0	10	0	0	6	1	2026-07-07 11:26:28.740975+00	0
+4607	0	2	0	10	0	0	3	2	2026-07-07 11:26:28.753855+00	0
+4608	0	1	0	10	0	0	5	3	2026-07-07 11:26:28.765584+00	0
+4609	0	1	0	10	0	0	6	1	2026-07-07 11:27:28.731599+00	0
+4610	0	2	0	10	0	0	3	2	2026-07-07 11:27:28.744181+00	0
+4611	0	1	0	10	0	0	5	3	2026-07-07 11:27:28.755489+00	0
+4612	0	1	0	10	0	0	6	1	2026-07-07 11:28:28.720867+00	0
+4613	0	2	0	10	0	0	3	2	2026-07-07 11:28:28.731421+00	0
+4614	0	1	0	10	0	0	5	3	2026-07-07 11:28:28.738317+00	0
+4615	0	1	0	10	0	0	6	1	2026-07-07 11:29:28.730807+00	0
+4616	0	2	0	10	0	0	3	2	2026-07-07 11:29:28.744481+00	0
+4617	0	1	0	10	0	0	5	3	2026-07-07 11:29:28.75933+00	0
+4618	0	1	0	10	0	0	6	1	2026-07-07 11:30:28.730212+00	0
+4619	0	2	0	10	0	0	3	2	2026-07-07 11:30:28.73907+00	0
+4620	0	1	0	10	0	0	5	3	2026-07-07 11:30:28.745737+00	0
+4621	0	1	0	10	0	0	6	1	2026-07-07 11:31:28.738065+00	0
+4622	0	2	0	10	0	0	3	2	2026-07-07 11:31:28.763576+00	0
+4623	0	1	0	10	0	0	5	3	2026-07-07 11:31:28.781644+00	0
+4624	0	1	0	10	0	0	6	1	2026-07-07 11:32:28.720588+00	0
+4625	0	2	0	10	0	0	3	2	2026-07-07 11:32:28.731246+00	0
+4626	0	1	0	10	0	0	5	3	2026-07-07 11:32:28.739931+00	0
+4627	0	1	0	10	0	0	6	1	2026-07-07 11:33:28.743346+00	0
+4628	0	2	0	10	0	0	3	2	2026-07-07 11:33:28.778755+00	0
+4629	0	1	0	10	0	0	5	3	2026-07-07 11:33:28.817688+00	0
+4630	0	1	0	10	0	0	6	1	2026-07-07 11:34:29.099559+00	0
+4631	0	2	0	10	0	0	3	2	2026-07-07 11:34:29.202595+00	0
+4632	0	1	0	10	0	0	5	3	2026-07-07 11:34:29.326906+00	0
+4633	0	1	0	10	0	0	6	1	2026-07-07 11:35:28.750637+00	0
+4634	0	2	0	10	0	0	3	2	2026-07-07 11:35:28.787123+00	0
+4635	0	1	0	10	0	0	5	3	2026-07-07 11:35:28.838938+00	0
+4636	0	1	0	10	0	0	6	1	2026-07-07 11:36:28.720758+00	0
+4637	0	2	0	10	0	0	3	2	2026-07-07 11:36:28.729667+00	0
+4638	0	1	0	10	0	0	5	3	2026-07-07 11:36:28.735267+00	0
+4639	0	1	0	10	0	0	6	1	2026-07-07 11:37:28.721321+00	0
+4640	0	2	0	10	0	0	3	2	2026-07-07 11:37:28.728486+00	0
+4641	0	1	0	10	0	0	5	3	2026-07-07 11:37:28.736903+00	0
+4642	0	1	0	10	0	0	6	1	2026-07-07 11:38:28.722907+00	0
+4643	0	2	0	10	0	0	3	2	2026-07-07 11:38:28.733653+00	0
+4644	0	1	0	10	0	0	5	3	2026-07-07 11:38:28.744417+00	0
+4645	0	1	0	10	0	0	6	1	2026-07-07 11:39:28.727015+00	0
+4646	0	2	0	10	0	0	3	2	2026-07-07 11:39:28.735942+00	0
+4647	0	1	0	10	0	0	5	3	2026-07-07 11:39:28.741973+00	0
+4648	0	1	0	10	0	0	6	1	2026-07-07 11:40:28.735409+00	0
+4649	0	2	0	10	0	0	3	2	2026-07-07 11:40:28.758356+00	0
+4650	0	1	0	10	0	0	5	3	2026-07-07 11:40:28.775359+00	0
+4651	0	1	0	10	0	0	6	1	2026-07-07 11:41:28.72793+00	0
+4652	0	2	0	10	0	0	3	2	2026-07-07 11:41:28.73983+00	0
+4653	0	1	0	10	0	0	5	3	2026-07-07 11:41:28.751522+00	0
+4654	0	1	0	10	0	0	6	1	2026-07-07 11:42:28.726613+00	0
+4655	0	2	0	10	0	0	3	2	2026-07-07 11:42:28.741987+00	0
+4656	0	1	0	10	0	0	5	3	2026-07-07 11:42:28.75514+00	0
+4657	0	1	0	10	0	0	6	1	2026-07-07 11:43:28.734899+00	0
+4658	0	2	0	10	0	0	3	2	2026-07-07 11:43:28.748138+00	0
+4659	0	1	0	10	0	0	5	3	2026-07-07 11:43:28.758459+00	0
+4660	0	1	0	10	0	0	6	1	2026-07-07 11:44:28.73321+00	0
+4661	0	2	0	10	0	0	3	2	2026-07-07 11:44:28.748447+00	0
+4662	0	1	0	10	0	0	5	3	2026-07-07 11:44:28.757025+00	0
+4663	0	1	0	10	0	0	6	1	2026-07-07 11:45:28.725846+00	0
+4664	0	2	0	10	0	0	3	2	2026-07-07 11:45:28.736639+00	0
+4665	0	1	0	10	0	0	5	3	2026-07-07 11:45:28.743815+00	0
+4666	0	1	0	10	0	0	6	1	2026-07-07 11:46:28.724132+00	0
+4667	0	2	0	10	0	0	3	2	2026-07-07 11:46:28.737843+00	0
+4668	0	1	0	10	0	0	5	3	2026-07-07 11:46:28.748635+00	0
+4669	0	1	0	10	0	0	6	1	2026-07-07 11:47:28.725856+00	0
+4670	0	2	0	10	0	0	3	2	2026-07-07 11:47:28.738839+00	0
+4671	0	1	0	10	0	0	5	3	2026-07-07 11:47:28.749347+00	0
+4672	0	1	0	10	0	0	6	1	2026-07-07 11:48:28.727292+00	0
+4673	0	2	0	10	0	0	3	2	2026-07-07 11:48:28.739478+00	0
+4674	0	1	0	10	0	0	5	3	2026-07-07 11:48:28.74593+00	0
+4675	0	1	0	10	0	0	6	1	2026-07-07 11:49:28.71634+00	0
+4676	0	2	0	10	0	0	3	2	2026-07-07 11:49:28.725686+00	0
+4677	0	1	0	10	0	0	5	3	2026-07-07 11:49:28.731629+00	0
+4678	0	1	0	10	0	0	6	1	2026-07-07 11:50:28.726895+00	0
+4679	0	2	0	10	0	0	3	2	2026-07-07 11:50:28.742851+00	0
+4680	0	1	0	10	0	0	5	3	2026-07-07 11:50:28.753922+00	0
+4681	0	1	0	10	0	0	6	1	2026-07-07 11:51:28.714494+00	0
+4682	0	2	0	10	0	0	3	2	2026-07-07 11:51:28.720756+00	0
+4683	0	1	0	10	0	0	5	3	2026-07-07 11:51:28.728774+00	0
+4684	0	1	0	10	0	0	6	1	2026-07-07 11:52:28.713287+00	0
+4685	0	2	0	10	0	0	3	2	2026-07-07 11:52:28.722329+00	0
+4686	0	1	0	10	0	0	5	3	2026-07-07 11:52:28.728494+00	0
+4687	0	1	0	10	0	0	6	1	2026-07-07 11:53:28.725992+00	0
+4688	0	2	0	10	0	0	3	2	2026-07-07 11:53:28.733311+00	0
+4689	0	1	0	10	0	0	5	3	2026-07-07 11:53:28.739668+00	0
+4690	0	1	0	10	0	0	6	1	2026-07-07 11:54:28.71027+00	0
+4691	0	2	0	10	0	0	3	2	2026-07-07 11:54:28.71852+00	0
+4692	0	1	0	10	0	0	5	3	2026-07-07 11:54:28.723568+00	0
+4693	0	1	0	10	0	0	6	1	2026-07-07 11:55:28.711607+00	0
+4694	0	2	0	10	0	0	3	2	2026-07-07 11:55:28.719985+00	0
+4695	0	1	0	10	0	0	5	3	2026-07-07 11:55:28.726487+00	0
+4696	0	1	0	10	0	0	6	1	2026-07-07 11:56:28.722458+00	0
+4697	0	2	0	10	0	0	3	2	2026-07-07 11:56:28.731257+00	0
+4698	0	1	0	10	0	0	5	3	2026-07-07 11:56:28.738135+00	0
+4699	0	1	0	10	0	0	6	1	2026-07-07 11:57:28.732686+00	0
+4700	0	2	0	10	0	0	3	2	2026-07-07 11:57:28.749675+00	0
+4701	0	1	0	10	0	0	5	3	2026-07-07 11:57:28.763337+00	0
+4702	0	1	0	10	0	0	6	1	2026-07-07 11:58:28.708068+00	0
+4703	0	2	0	10	0	0	3	2	2026-07-07 11:58:28.721222+00	0
+4704	0	1	0	10	0	0	5	3	2026-07-07 11:58:28.730706+00	0
+4705	0	1	0	10	0	0	6	1	2026-07-07 11:59:28.728114+00	0
+4706	0	2	0	10	0	0	3	2	2026-07-07 11:59:28.74019+00	0
+4707	0	1	0	10	0	0	5	3	2026-07-07 11:59:28.748998+00	0
+4708	0	1	0	10	0	0	6	1	2026-07-07 12:00:28.716327+00	0
+4709	0	2	0	10	0	0	3	2	2026-07-07 12:00:28.731542+00	0
+4710	0	1	0	10	0	0	5	3	2026-07-07 12:00:28.74076+00	0
+4711	0	1	0	10	0	0	6	1	2026-07-07 12:01:28.718805+00	0
+4712	0	2	0	10	0	0	3	2	2026-07-07 12:01:28.729922+00	0
+4713	0	1	0	10	0	0	5	3	2026-07-07 12:01:28.738009+00	0
+4714	0	1	0	10	0	0	6	1	2026-07-07 12:02:28.717657+00	0
+4715	0	2	0	10	0	0	3	2	2026-07-07 12:02:28.730856+00	0
+4716	0	1	0	10	0	0	5	3	2026-07-07 12:02:28.744663+00	0
+4717	0	1	0	10	0	0	6	1	2026-07-07 12:03:28.727071+00	0
+4718	0	2	0	10	0	0	3	2	2026-07-07 12:03:28.744276+00	0
+4719	0	1	0	10	0	0	5	3	2026-07-07 12:03:28.760265+00	0
+4720	0	1	0	10	0	0	6	1	2026-07-07 12:04:28.715442+00	0
+4721	0	2	0	10	0	0	3	2	2026-07-07 12:04:28.725978+00	0
+4722	0	1	0	10	0	0	5	3	2026-07-07 12:04:28.73367+00	0
+4723	0	1	0	10	0	0	6	1	2026-07-07 12:05:28.71881+00	0
+4724	0	2	0	10	0	0	3	2	2026-07-07 12:05:28.730436+00	0
+4725	0	1	0	10	0	0	5	3	2026-07-07 12:05:28.73873+00	0
+4726	0	1	0	10	0	0	6	1	2026-07-07 12:06:28.713517+00	0
+4727	0	2	0	10	0	0	3	2	2026-07-07 12:06:28.730695+00	0
+4728	0	1	0	10	0	0	5	3	2026-07-07 12:06:28.744522+00	0
+4729	0	1	0	10	0	0	6	1	2026-07-07 12:07:28.715486+00	0
+4730	0	2	0	10	0	0	3	2	2026-07-07 12:07:28.729197+00	0
+4731	0	1	0	10	0	0	5	3	2026-07-07 12:07:28.744147+00	0
+4732	0	1	0	10	0	0	6	1	2026-07-07 12:08:28.720628+00	0
+4733	0	2	0	10	0	0	3	2	2026-07-07 12:08:28.731982+00	0
+4734	0	1	0	10	0	0	5	3	2026-07-07 12:08:28.740795+00	0
+4735	0	1	0	10	0	0	6	1	2026-07-07 12:09:28.720237+00	0
+4736	0	2	0	10	0	0	3	2	2026-07-07 12:09:28.738488+00	0
+4737	0	1	0	10	0	0	5	3	2026-07-07 12:09:28.751515+00	0
+4738	0	1	0	10	0	0	6	1	2026-07-07 12:10:28.718576+00	0
+4739	0	2	0	10	0	0	3	2	2026-07-07 12:10:28.738407+00	0
+4740	0	1	0	10	0	0	5	3	2026-07-07 12:10:28.753937+00	0
+4741	0	1	0	10	0	0	6	1	2026-07-07 12:11:28.705981+00	0
+4742	0	2	0	10	0	0	3	2	2026-07-07 12:11:28.716438+00	0
+4743	0	1	0	10	0	0	5	3	2026-07-07 12:11:28.724528+00	0
+4744	0	1	0	10	0	0	6	1	2026-07-07 12:12:28.716978+00	0
+4745	0	2	0	10	0	0	3	2	2026-07-07 12:12:28.732385+00	0
+4746	0	1	0	10	0	0	5	3	2026-07-07 12:12:28.747267+00	0
+4747	0	1	0	10	0	0	6	1	2026-07-07 12:13:28.716591+00	0
+4748	0	2	0	10	0	0	3	2	2026-07-07 12:13:28.730429+00	0
+4749	0	1	0	10	0	0	5	3	2026-07-07 12:13:28.741363+00	0
+4750	0	1	0	10	0	0	6	1	2026-07-07 12:14:28.725951+00	0
+4751	0	2	0	10	0	0	3	2	2026-07-07 12:14:28.764893+00	0
+4752	0	1	0	10	0	0	5	3	2026-07-07 12:14:28.792072+00	0
+4753	0	1	0	10	0	0	6	1	2026-07-07 12:15:28.724225+00	0
+4754	0	2	0	10	0	0	3	2	2026-07-07 12:15:28.739607+00	0
+4755	0	1	0	10	0	0	5	3	2026-07-07 12:15:28.754133+00	0
+4756	0	1	0	10	0	0	6	1	2026-07-07 12:16:28.708323+00	0
+4757	0	2	0	10	0	0	3	2	2026-07-07 12:16:28.72274+00	0
+4758	0	1	0	10	0	0	5	3	2026-07-07 12:16:28.732636+00	0
+4759	0	1	0	10	0	0	6	1	2026-07-07 12:17:28.747256+00	0
+4760	0	2	0	10	0	0	3	2	2026-07-07 12:17:28.770847+00	0
+4761	0	1	0	10	0	0	5	3	2026-07-07 12:17:28.791784+00	0
+4762	0	1	0	10	0	0	6	1	2026-07-07 12:18:28.735543+00	0
+4763	0	2	0	10	0	0	3	2	2026-07-07 12:18:28.764223+00	0
+4764	0	1	0	10	0	0	5	3	2026-07-07 12:18:28.784348+00	0
+4765	0	1	0	10	0	0	6	1	2026-07-07 12:19:28.7121+00	0
+4766	0	2	0	10	0	0	3	2	2026-07-07 12:19:28.724524+00	0
+4767	0	1	0	10	0	0	5	3	2026-07-07 12:19:28.732577+00	0
+4768	0	1	0	10	0	0	6	1	2026-07-07 12:20:28.717149+00	0
+4769	0	2	0	10	0	0	3	2	2026-07-07 12:20:28.734244+00	0
+4770	0	1	0	10	0	0	5	3	2026-07-07 12:20:28.747876+00	0
+4771	0	1	0	10	0	0	6	1	2026-07-07 12:21:28.713555+00	0
+4772	0	2	0	10	0	0	3	2	2026-07-07 12:21:28.723164+00	0
+4773	0	1	0	10	0	0	5	3	2026-07-07 12:21:28.730304+00	0
+4774	0	1	0	10	0	0	6	1	2026-07-07 12:22:28.712374+00	0
+4775	0	2	0	10	0	0	3	2	2026-07-07 12:22:28.72179+00	0
+4776	0	1	0	10	0	0	5	3	2026-07-07 12:22:28.728536+00	0
+4777	0	1	0	10	0	0	6	1	2026-07-07 12:23:28.712165+00	0
+4778	0	2	0	10	0	0	3	2	2026-07-07 12:23:28.723055+00	0
+4779	0	1	0	10	0	0	5	3	2026-07-07 12:23:28.73103+00	0
+4780	0	1	0	10	0	0	6	1	2026-07-07 12:24:28.708991+00	0
+4781	0	2	0	10	0	0	3	2	2026-07-07 12:24:28.719727+00	0
+4782	0	1	0	10	0	0	5	3	2026-07-07 12:24:28.730011+00	0
+4783	0	1	0	10	0	0	6	1	2026-07-07 12:25:28.716221+00	0
+4784	0	2	0	10	0	0	3	2	2026-07-07 12:25:28.729917+00	0
+4785	0	1	0	10	0	0	5	3	2026-07-07 12:25:28.743955+00	0
+4786	0	1	0	10	0	0	6	1	2026-07-07 12:26:28.706902+00	0
+4787	0	2	0	10	0	0	3	2	2026-07-07 12:26:28.7163+00	0
+4788	0	1	0	10	0	0	5	3	2026-07-07 12:26:28.724736+00	0
+4789	0	1	0	10	0	0	6	1	2026-07-07 12:27:28.704802+00	0
+4790	0	2	0	10	0	0	3	2	2026-07-07 12:27:28.715138+00	0
+4791	0	1	0	10	0	0	5	3	2026-07-07 12:27:28.722397+00	0
+4792	0	1	0	10	0	0	6	1	2026-07-07 12:28:28.705519+00	0
+4793	0	2	0	10	0	0	3	2	2026-07-07 12:28:28.736349+00	0
+4794	0	1	0	10	0	0	5	3	2026-07-07 12:28:28.744627+00	0
+4795	0	1	0	10	0	0	6	1	2026-07-07 12:29:28.712666+00	0
+4796	0	2	0	10	0	0	3	2	2026-07-07 12:29:28.723002+00	0
+4797	0	1	0	10	0	0	5	3	2026-07-07 12:29:28.730762+00	0
+4798	0	1	0	10	0	0	6	1	2026-07-07 12:30:28.709262+00	0
+4799	0	2	0	10	0	0	3	2	2026-07-07 12:30:28.733653+00	0
+4800	0	1	0	10	0	0	5	3	2026-07-07 12:30:28.749879+00	0
+4801	0	1	0	10	0	0	6	1	2026-07-07 12:31:28.707103+00	0
+4802	0	2	0	10	0	0	3	2	2026-07-07 12:31:28.721314+00	0
+4803	0	1	0	10	0	0	5	3	2026-07-07 12:31:28.731341+00	0
+4804	0	1	0	10	0	0	6	1	2026-07-07 12:32:28.69799+00	0
+4805	0	2	0	10	0	0	3	2	2026-07-07 12:32:28.712756+00	0
+4806	0	1	0	10	0	0	5	3	2026-07-07 12:32:28.722346+00	0
+4807	0	1	0	10	0	0	6	1	2026-07-07 12:33:28.699078+00	0
+4808	0	2	0	10	0	0	3	2	2026-07-07 12:33:28.709092+00	0
+4809	0	1	0	10	0	0	5	3	2026-07-07 12:33:28.71606+00	0
+4810	0	1	0	10	0	0	6	1	2026-07-07 12:34:28.706467+00	0
+4811	0	2	0	10	0	0	3	2	2026-07-07 12:34:28.71612+00	0
+4812	0	1	0	10	0	0	5	3	2026-07-07 12:34:28.723498+00	0
+4813	0	1	0	10	0	0	6	1	2026-07-07 12:35:28.70578+00	0
+4814	0	2	0	10	0	0	3	2	2026-07-07 12:35:28.716903+00	0
+4815	0	1	0	10	0	0	5	3	2026-07-07 12:35:28.727229+00	0
+4816	0	1	0	10	0	0	6	1	2026-07-07 12:36:28.701815+00	0
+4817	0	2	0	10	0	0	3	2	2026-07-07 12:36:28.711554+00	0
+4818	0	1	0	10	0	0	5	3	2026-07-07 12:36:28.720003+00	0
+4819	0	1	0	10	0	0	6	1	2026-07-07 12:37:28.706709+00	0
+4820	0	2	0	10	0	0	3	2	2026-07-07 12:37:28.717006+00	0
+4821	0	1	0	10	0	0	5	3	2026-07-07 12:37:28.723739+00	0
+4822	0	1	0	10	0	0	6	1	2026-07-07 12:38:28.699886+00	0
+4823	0	2	0	10	0	0	3	2	2026-07-07 12:38:28.709327+00	0
+4824	0	1	0	10	0	0	5	3	2026-07-07 12:38:28.717414+00	0
+4825	0	1	0	10	0	0	6	1	2026-07-07 12:39:28.698547+00	0
+4826	0	2	0	10	0	0	3	2	2026-07-07 12:39:28.710464+00	0
+4827	0	1	0	10	0	0	5	3	2026-07-07 12:39:28.720905+00	0
+4828	0	1	0	10	0	0	6	1	2026-07-07 12:40:28.695134+00	0
+4829	0	2	0	10	0	0	3	2	2026-07-07 12:40:28.705255+00	0
+4830	0	1	0	10	0	0	5	3	2026-07-07 12:40:28.712912+00	0
+4831	0	1	0	10	0	0	6	1	2026-07-07 12:41:28.704698+00	0
+4832	0	2	0	10	0	0	3	2	2026-07-07 12:41:28.717372+00	0
+4833	0	1	0	10	0	0	5	3	2026-07-07 12:41:28.727064+00	0
+4834	0	1	0	10	0	0	6	1	2026-07-07 12:42:28.696284+00	0
+4835	0	2	0	10	0	0	3	2	2026-07-07 12:42:28.706768+00	0
+4836	0	1	0	10	0	0	5	3	2026-07-07 12:42:28.714313+00	0
+4837	0	1	0	10	0	0	6	1	2026-07-07 12:43:28.690778+00	0
+4838	0	2	0	10	0	0	3	2	2026-07-07 12:43:28.701017+00	0
+4839	0	1	0	10	0	0	5	3	2026-07-07 12:43:28.708096+00	0
+4840	0	1	0	10	0	0	6	1	2026-07-07 12:44:28.692975+00	0
+4841	0	2	0	10	0	0	3	2	2026-07-07 12:44:28.707864+00	0
+4842	0	1	0	10	0	0	5	3	2026-07-07 12:44:28.71902+00	0
+4843	0	1	0	10	0	0	6	1	2026-07-07 12:45:28.700683+00	0
+4844	0	2	0	10	0	0	3	2	2026-07-07 12:45:28.712864+00	0
+4845	0	1	0	10	0	0	5	3	2026-07-07 12:45:28.720496+00	0
+4846	0	1	0	10	0	0	6	1	2026-07-07 12:46:28.694361+00	0
+4847	0	2	0	10	0	0	3	2	2026-07-07 12:46:28.702844+00	0
+4848	0	1	0	10	0	0	5	3	2026-07-07 12:46:28.710878+00	0
+4849	0	1	0	10	0	0	6	1	2026-07-07 12:47:28.699351+00	0
+4850	0	2	0	10	0	0	3	2	2026-07-07 12:47:28.70935+00	0
+4851	0	1	0	10	0	0	5	3	2026-07-07 12:47:28.715648+00	0
+4852	0	1	0	10	0	0	6	1	2026-07-07 12:48:28.774221+00	0
+4853	0	2	0	10	0	0	3	2	2026-07-07 12:48:28.843315+00	0
+4854	0	1	0	10	0	0	5	3	2026-07-07 12:48:28.886869+00	0
+4855	0	1	0	10	0	0	6	1	2026-07-07 12:49:28.702534+00	0
+4856	0	2	0	10	0	0	3	2	2026-07-07 12:49:28.717356+00	0
+4857	0	1	0	10	0	0	5	3	2026-07-07 12:49:28.731315+00	0
+4858	0	1	0	10	0	0	6	1	2026-07-07 12:50:28.720497+00	0
+4859	0	2	0	10	0	0	3	2	2026-07-07 12:50:28.742989+00	0
+4860	0	1	0	10	0	0	5	3	2026-07-07 12:50:28.76357+00	0
+4861	0	1	0	10	0	0	6	1	2026-07-07 12:51:28.695197+00	0
+4862	0	2	0	10	0	0	3	2	2026-07-07 12:51:28.705651+00	0
+4863	0	1	0	10	0	0	5	3	2026-07-07 12:51:28.713892+00	0
+4864	0	1	0	10	0	0	6	1	2026-07-07 12:52:28.700671+00	0
+4865	0	2	0	10	0	0	3	2	2026-07-07 12:52:28.713383+00	0
+4866	0	1	0	10	0	0	5	3	2026-07-07 12:52:28.725227+00	0
+4867	0	1	0	10	0	0	6	1	2026-07-07 12:53:28.702394+00	0
+4868	0	2	0	10	0	0	3	2	2026-07-07 12:53:28.71697+00	0
+4869	0	1	0	10	0	0	5	3	2026-07-07 12:53:28.726009+00	0
+4870	0	1	0	10	0	0	6	1	2026-07-07 12:54:28.708213+00	0
+4871	0	2	0	10	0	0	3	2	2026-07-07 12:54:28.723246+00	0
+4872	0	1	0	10	0	0	5	3	2026-07-07 12:54:28.734951+00	0
+4873	0	1	0	10	0	0	6	1	2026-07-07 12:55:28.702279+00	0
+4874	0	2	0	10	0	0	3	2	2026-07-07 12:55:28.720804+00	0
+4875	0	1	0	10	0	0	5	3	2026-07-07 12:55:28.73913+00	0
+4876	0	1	0	10	0	0	6	1	2026-07-07 12:56:28.694215+00	0
+4877	0	2	0	10	0	0	3	2	2026-07-07 12:56:28.711933+00	0
+4878	0	1	0	10	0	0	5	3	2026-07-07 12:56:28.731432+00	0
+4879	0	1	0	10	0	0	6	1	2026-07-07 12:57:28.700564+00	0
+4880	0	2	0	10	0	0	3	2	2026-07-07 12:57:28.710096+00	0
+4881	0	1	0	10	0	0	5	3	2026-07-07 12:57:28.718366+00	0
+4882	0	1	0	10	0	0	6	1	2026-07-07 12:58:28.692845+00	0
+4883	0	2	0	10	0	0	3	2	2026-07-07 12:58:28.70696+00	0
+4884	0	1	0	10	0	0	5	3	2026-07-07 12:58:28.72068+00	0
+4885	0	1	0	10	0	0	6	1	2026-07-07 12:59:28.687194+00	0
+4886	0	2	0	10	0	0	3	2	2026-07-07 12:59:28.699784+00	0
+4887	0	1	0	10	0	0	5	3	2026-07-07 12:59:28.709131+00	0
+4888	0	1	0	10	0	0	6	1	2026-07-07 13:00:28.685022+00	0
+4889	0	2	0	10	0	0	3	2	2026-07-07 13:00:28.696925+00	0
+4890	0	1	0	10	0	0	5	3	2026-07-07 13:00:28.70603+00	0
+4891	0	1	0	10	0	0	6	1	2026-07-07 13:01:28.700495+00	0
+4892	0	2	0	10	0	0	3	2	2026-07-07 13:01:28.721382+00	0
+4893	0	1	0	10	0	0	5	3	2026-07-07 13:01:28.73948+00	0
+4894	0	1	0	10	0	0	6	1	2026-07-07 13:02:28.727443+00	0
+4895	0	2	0	10	0	0	3	2	2026-07-07 13:02:28.759074+00	0
+4896	0	1	0	10	0	0	5	3	2026-07-07 13:02:28.784349+00	0
+4897	0	1	0	10	0	0	6	1	2026-07-07 13:03:28.701194+00	0
+4898	0	2	0	10	0	0	3	2	2026-07-07 13:03:28.712066+00	0
+4899	0	1	0	10	0	0	5	3	2026-07-07 13:03:28.719992+00	0
+4900	0	1	0	10	0	0	6	1	2026-07-07 13:04:28.681062+00	0
+4901	0	2	0	10	0	0	3	2	2026-07-07 13:04:28.68924+00	0
+4902	0	1	0	10	0	0	5	3	2026-07-07 13:04:28.697111+00	0
+4903	0	1	0	10	0	0	6	1	2026-07-07 13:05:28.703753+00	0
+4904	0	2	0	10	0	0	3	2	2026-07-07 13:05:28.719014+00	0
+4905	0	1	0	10	0	0	5	3	2026-07-07 13:05:28.73003+00	0
+4906	0	1	0	10	0	0	6	1	2026-07-07 13:06:28.685508+00	0
+4907	0	2	0	10	0	0	3	2	2026-07-07 13:06:28.697974+00	0
+4908	0	1	0	10	0	0	5	3	2026-07-07 13:06:28.705596+00	0
+4909	0	1	0	10	0	0	6	1	2026-07-07 13:07:28.684202+00	0
+4910	0	2	0	10	0	0	3	2	2026-07-07 13:07:28.693534+00	0
+4911	0	1	0	10	0	0	5	3	2026-07-07 13:07:28.700404+00	0
+4912	0	1	0	10	0	0	6	1	2026-07-07 13:08:28.689213+00	0
+4913	0	2	0	10	0	0	3	2	2026-07-07 13:08:28.704231+00	0
+4914	0	1	0	10	0	0	5	3	2026-07-07 13:08:28.717066+00	0
+4915	0	1	0	10	0	0	6	1	2026-07-07 13:09:28.682121+00	0
+4916	0	2	0	10	0	0	3	2	2026-07-07 13:09:28.692936+00	0
+4917	0	1	0	10	0	0	5	3	2026-07-07 13:09:28.706614+00	0
+4918	0	1	0	10	0	0	6	1	2026-07-07 13:10:28.676674+00	0
+4919	0	2	0	10	0	0	3	2	2026-07-07 13:10:28.686365+00	0
+4920	0	1	0	10	0	0	5	3	2026-07-07 13:10:28.700883+00	0
+4921	0	1	0	10	0	0	6	1	2026-07-07 13:11:28.687301+00	0
+4922	0	2	0	10	0	0	3	2	2026-07-07 13:11:28.697451+00	0
+4923	0	1	0	10	0	0	5	3	2026-07-07 13:11:28.706583+00	0
+4924	0	1	0	10	0	0	6	1	2026-07-07 13:12:28.695209+00	0
+4925	0	2	0	10	0	0	3	2	2026-07-07 13:12:28.706027+00	0
+4926	0	1	0	10	0	0	5	3	2026-07-07 13:12:28.71415+00	0
+4927	0	1	0	10	0	0	6	1	2026-07-07 13:13:28.675832+00	0
+4928	0	2	0	10	0	0	3	2	2026-07-07 13:13:28.686584+00	0
+4929	0	1	0	10	0	0	5	3	2026-07-07 13:13:28.69753+00	0
+4930	0	1	0	10	0	0	6	1	2026-07-07 13:14:28.6892+00	0
+4931	0	2	0	10	0	0	3	2	2026-07-07 13:14:28.701542+00	0
+4932	0	1	0	10	0	0	5	3	2026-07-07 13:14:28.713775+00	0
+4933	0	1	0	10	0	0	6	1	2026-07-07 13:15:28.678615+00	0
+4934	0	2	0	10	0	0	3	2	2026-07-07 13:15:28.699227+00	0
+4935	0	1	0	10	0	0	5	3	2026-07-07 13:15:28.707218+00	0
+4936	0	1	0	10	0	0	6	1	2026-07-07 13:16:28.678361+00	0
+4937	0	2	0	10	0	0	3	2	2026-07-07 13:16:28.687168+00	0
+4938	0	1	0	10	0	0	5	3	2026-07-07 13:16:28.694879+00	0
+4939	0	1	0	10	0	0	6	1	2026-07-07 13:17:28.675194+00	0
+4940	0	2	0	10	0	0	3	2	2026-07-07 13:17:28.683393+00	0
+4941	0	1	0	10	0	0	5	3	2026-07-07 13:17:28.688591+00	0
+4942	0	1	0	10	0	0	6	1	2026-07-07 13:18:28.682185+00	0
+4943	0	2	0	10	0	0	3	2	2026-07-07 13:18:28.697727+00	0
+4944	0	1	0	10	0	0	5	3	2026-07-07 13:18:28.711115+00	0
+4945	0	1	0	10	0	0	6	1	2026-07-07 13:19:28.672282+00	0
+4946	0	2	0	10	0	0	3	2	2026-07-07 13:19:28.678768+00	0
+4947	0	1	0	10	0	0	5	3	2026-07-07 13:19:28.684321+00	0
+4948	0	1	0	10	0	0	6	1	2026-07-07 13:20:28.683907+00	0
+4949	0	2	0	10	0	0	3	2	2026-07-07 13:20:28.694375+00	0
+4950	0	1	0	10	0	0	5	3	2026-07-07 13:20:28.704516+00	0
+4951	0	1	0	10	0	0	6	1	2026-07-07 13:21:28.700307+00	0
+4952	0	2	0	10	0	0	3	2	2026-07-07 13:21:28.712616+00	0
+4953	0	1	0	10	0	0	5	3	2026-07-07 13:21:28.720901+00	0
+4954	0	1	0	10	0	0	6	1	2026-07-07 13:22:28.689294+00	0
+4955	0	2	0	10	0	0	3	2	2026-07-07 13:22:28.708515+00	0
+4956	0	1	0	10	0	0	5	3	2026-07-07 13:22:28.717853+00	0
+4957	0	1	0	10	0	0	6	1	2026-07-07 13:23:28.693268+00	0
+4958	0	2	0	10	0	0	3	2	2026-07-07 13:23:28.709128+00	0
+4959	0	1	0	10	0	0	5	3	2026-07-07 13:23:28.72126+00	0
+4960	0	1	0	10	0	0	6	1	2026-07-07 13:24:28.686233+00	0
+4961	0	2	0	10	0	0	3	2	2026-07-07 13:24:28.697195+00	0
+4962	0	1	0	10	0	0	5	3	2026-07-07 13:24:28.704636+00	0
+4963	0	1	0	10	0	0	6	1	2026-07-07 13:25:28.673442+00	0
+4964	0	2	0	10	0	0	3	2	2026-07-07 13:25:28.68472+00	0
+4965	0	1	0	10	0	0	5	3	2026-07-07 13:25:28.695311+00	0
+4966	0	1	0	10	0	0	6	1	2026-07-07 13:26:28.672878+00	0
+4967	0	2	0	10	0	0	3	2	2026-07-07 13:26:28.682069+00	0
+4968	0	1	0	10	0	0	5	3	2026-07-07 13:26:28.690036+00	0
+4969	0	1	0	10	0	0	6	1	2026-07-07 13:27:28.683075+00	0
+4970	0	2	0	10	0	0	3	2	2026-07-07 13:27:28.692025+00	0
+4971	0	1	0	10	0	0	5	3	2026-07-07 13:27:28.70034+00	0
+4972	0	1	0	10	0	0	6	1	2026-07-07 13:28:28.684439+00	0
+4973	0	2	0	10	0	0	3	2	2026-07-07 13:28:28.692802+00	0
+4974	0	1	0	10	0	0	5	3	2026-07-07 13:28:28.699527+00	0
+4975	0	1	0	10	0	0	6	1	2026-07-07 13:29:28.685199+00	0
+4976	0	2	0	10	0	0	3	2	2026-07-07 13:29:28.695661+00	0
+4977	0	1	0	10	0	0	5	3	2026-07-07 13:29:28.704815+00	0
+4978	0	1	0	10	0	0	6	1	2026-07-07 13:30:28.674755+00	0
+4979	0	2	0	10	0	0	3	2	2026-07-07 13:30:28.686534+00	0
+4980	0	1	0	10	0	0	5	3	2026-07-07 13:30:28.695836+00	0
+4981	0	1	0	10	0	0	6	1	2026-07-07 13:31:28.670101+00	0
+4982	0	2	0	10	0	0	3	2	2026-07-07 13:31:28.679517+00	0
+4983	0	1	0	10	0	0	5	3	2026-07-07 13:31:28.686282+00	0
+4984	0	1	0	10	0	0	6	1	2026-07-07 13:32:28.669772+00	0
+4985	0	2	0	10	0	0	3	2	2026-07-07 13:32:28.680236+00	0
+4986	0	1	0	10	0	0	5	3	2026-07-07 13:32:28.686572+00	0
+4987	0	1	0	10	0	0	6	1	2026-07-07 13:33:28.685974+00	0
+4988	0	2	0	10	0	0	3	2	2026-07-07 13:33:28.696128+00	0
+4989	0	1	0	10	0	0	5	3	2026-07-07 13:33:28.703352+00	0
+4990	0	1	0	10	0	0	6	1	2026-07-07 13:34:28.675044+00	0
+4991	0	2	0	10	0	0	3	2	2026-07-07 13:34:28.682609+00	0
+4992	0	1	0	10	0	0	5	3	2026-07-07 13:34:28.689464+00	0
+4993	0	1	0	10	0	0	6	1	2026-07-07 13:35:28.688859+00	0
+4994	0	2	0	10	0	0	3	2	2026-07-07 13:35:28.698541+00	0
+4995	0	1	0	10	0	0	5	3	2026-07-07 13:35:28.704743+00	0
+4996	0	1	0	10	0	0	6	1	2026-07-07 13:36:28.676427+00	0
+4997	0	2	0	10	0	0	3	2	2026-07-07 13:36:28.68619+00	0
+4998	0	1	0	10	0	0	5	3	2026-07-07 13:36:28.692644+00	0
+4999	0	1	0	10	0	0	6	1	2026-07-07 13:37:28.669694+00	0
+5000	0	2	0	10	0	0	3	2	2026-07-07 13:37:28.677967+00	0
+5001	0	1	0	10	0	0	5	3	2026-07-07 13:37:28.68545+00	0
+5002	0	1	0	10	0	0	6	1	2026-07-07 13:38:28.698497+00	0
+5003	0	2	0	10	0	0	3	2	2026-07-07 13:38:28.711872+00	0
+5004	0	1	0	10	0	0	5	3	2026-07-07 13:38:28.723157+00	0
+5005	0	1	0	10	0	0	6	1	2026-07-07 13:39:28.683182+00	0
+5006	0	2	0	10	0	0	3	2	2026-07-07 13:39:28.693731+00	0
+5007	0	1	0	10	0	0	5	3	2026-07-07 13:39:28.70066+00	0
+5008	0	1	0	10	0	0	6	1	2026-07-07 13:40:28.670369+00	0
+5009	0	2	0	10	0	0	3	2	2026-07-07 13:40:28.678641+00	0
+5010	0	1	0	10	0	0	5	3	2026-07-07 13:40:28.691498+00	0
+5011	0	1	0	10	0	0	6	1	2026-07-07 13:41:28.68316+00	0
+5012	0	2	0	10	0	0	3	2	2026-07-07 13:41:28.694516+00	0
+5013	0	1	0	10	0	0	5	3	2026-07-07 13:41:28.702422+00	0
+5014	0	1	0	10	0	0	6	1	2026-07-07 13:42:28.670913+00	0
+5015	0	2	0	10	0	0	3	2	2026-07-07 13:42:28.681334+00	0
+5016	0	1	0	10	0	0	5	3	2026-07-07 13:42:28.688669+00	0
+5017	0	1	0	10	0	0	6	1	2026-07-07 13:43:28.672453+00	0
+5018	0	2	0	10	0	0	3	2	2026-07-07 13:43:28.682685+00	0
+5019	0	1	0	10	0	0	5	3	2026-07-07 13:43:28.690498+00	0
+5020	0	1	0	10	0	0	6	1	2026-07-07 13:44:28.688019+00	0
+5021	0	2	0	10	0	0	3	2	2026-07-07 13:44:28.700317+00	0
+5022	0	1	0	10	0	0	5	3	2026-07-07 13:44:28.710847+00	0
+5023	0	1	0	10	0	0	6	1	2026-07-07 13:45:28.672429+00	0
+5024	0	2	0	10	0	0	3	2	2026-07-07 13:45:28.680617+00	0
+5025	0	1	0	10	0	0	5	3	2026-07-07 13:45:28.688073+00	0
+5026	0	1	0	10	0	0	6	1	2026-07-07 13:46:28.672989+00	0
+5027	0	2	0	10	0	0	3	2	2026-07-07 13:46:28.683811+00	0
+5028	0	1	0	10	0	0	5	3	2026-07-07 13:46:28.694319+00	0
+5029	0	1	0	10	0	0	6	1	2026-07-07 13:47:28.726967+00	0
+5030	0	2	0	10	0	0	3	2	2026-07-07 13:47:28.793892+00	0
+5031	0	1	0	10	0	0	5	3	2026-07-07 13:47:28.838219+00	0
+5032	0	1	0	10	0	0	6	1	2026-07-07 13:48:28.697144+00	0
+5033	0	2	0	10	0	0	3	2	2026-07-07 13:48:28.732001+00	0
+5034	0	1	0	10	0	0	5	3	2026-07-07 13:48:28.77081+00	0
+5056	0	1	0	10	0	0	6	1	2026-07-09 06:45:57.317142+00	0
+5057	0	1	0	10	0	0	6	1	2026-07-09 06:45:57.317142+00	0
+5058	0	2	0	10	0	0	3	2	2026-07-09 06:45:57.370329+00	0
+5059	0	2	0	10	0	0	3	2	2026-07-09 06:45:57.370329+00	0
+5061	0	1	0	10	0	0	5	3	2026-07-09 06:45:57.385356+00	0
+5060	0	1	0	10	0	0	5	3	2026-07-09 06:45:57.385356+00	0
+5062	0	1	0	10	0	0	6	1	2026-07-09 06:46:57.166353+00	0
+5063	0	2	0	10	0	0	3	2	2026-07-09 06:46:57.193107+00	0
+5064	0	1	0	10	0	0	5	3	2026-07-09 06:46:57.219459+00	0
+5065	0	1	0	10	0	0	6	1	2026-07-09 06:47:57.146431+00	0
+5066	0	2	0	10	0	0	3	2	2026-07-09 06:47:57.162178+00	0
+5067	0	1	0	10	0	0	5	3	2026-07-09 06:47:57.176176+00	0
+5068	0	1	0	10	0	0	6	1	2026-07-09 06:48:57.152049+00	0
+5069	0	2	0	10	0	0	3	2	2026-07-09 06:48:57.166399+00	0
+5070	0	1	0	10	0	0	5	3	2026-07-09 06:48:57.179819+00	0
+5071	0	1	0	10	0	0	6	1	2026-07-09 06:49:57.140529+00	0
+5072	0	2	0	10	0	0	3	2	2026-07-09 06:49:57.155408+00	0
+5073	0	1	0	10	0	0	5	3	2026-07-09 06:49:57.168164+00	0
+5074	0	1	0	10	0	0	6	1	2026-07-09 06:50:57.136056+00	0
+5075	0	2	0	10	0	0	3	2	2026-07-09 06:50:57.14953+00	0
+5076	0	1	0	10	0	0	5	3	2026-07-09 06:50:57.165022+00	0
+5077	0	1	0	10	0	0	6	1	2026-07-09 06:51:57.150124+00	0
+5078	0	2	0	10	0	0	3	2	2026-07-09 06:51:57.16566+00	0
+5079	0	1	0	10	0	0	5	3	2026-07-09 06:51:57.176413+00	0
+5080	0	1	0	10	0	0	6	1	2026-07-09 06:52:57.143487+00	0
+5081	0	2	0	10	0	0	3	2	2026-07-09 06:52:57.158381+00	0
+5082	0	1	0	10	0	0	5	3	2026-07-09 06:52:57.168672+00	0
+5083	0	1	0	10	0	0	6	1	2026-07-09 06:53:57.142819+00	0
+5084	0	2	0	10	0	0	3	2	2026-07-09 06:53:57.154648+00	0
+5085	0	1	0	10	0	0	5	3	2026-07-09 06:53:57.162968+00	0
+5086	0	1	0	10	0	0	6	1	2026-07-09 06:54:57.133736+00	0
+5087	0	2	0	10	0	0	3	2	2026-07-09 06:54:57.143772+00	0
+5088	0	1	0	10	0	0	5	3	2026-07-09 06:54:57.151626+00	0
+5089	0	1	0	10	0	0	6	1	2026-07-09 06:55:57.135566+00	0
+5090	0	2	0	10	0	0	3	2	2026-07-09 06:55:57.145704+00	0
+5091	0	1	0	10	0	0	5	3	2026-07-09 06:55:57.152927+00	0
+5092	0	1	0	10	0	0	6	1	2026-07-09 06:56:57.143017+00	0
+5093	0	2	0	10	0	0	3	2	2026-07-09 06:56:57.153872+00	0
+5094	0	1	0	10	0	0	5	3	2026-07-09 06:56:57.163167+00	0
+5095	0	1	0	10	0	0	6	1	2026-07-09 06:57:57.136019+00	0
+5096	0	2	0	10	0	0	3	2	2026-07-09 06:57:57.144762+00	0
+5097	0	1	0	10	0	0	5	3	2026-07-09 06:57:57.154029+00	0
+5098	0	1	0	10	0	0	6	1	2026-07-09 06:58:57.132864+00	0
+5099	0	2	0	10	0	0	3	2	2026-07-09 06:58:57.142501+00	0
+5100	0	1	0	10	0	0	5	3	2026-07-09 06:58:57.150002+00	0
+\.
+
+
+--
+-- Data for Name: tariff; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.tariff (id, active, company_id, created_at, rate_per_kwh) FROM stdin;
+1	t	1	2026-06-30 08:53:33.401829	15.0000
+2	t	2	2026-06-30 08:53:33.401829	20.0000
+\.
+
+
+--
+-- Data for Name: tariff_schedule; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.tariff_schedule (id, company_id, created_at, enabled, end_time, max_charging_power_kw, schedule_name, priority, rate_per_kwh, site_id, start_time, updated_at) FROM stdin;
+\.
+
+
+--
+-- Name: bgw_job_id_seq; Type: SEQUENCE SET; Schema: _timescaledb_catalog; Owner: -
+--
+
+SELECT pg_catalog.setval('_timescaledb_catalog.bgw_job_id_seq', 1000, false);
+
+
+--
+-- Name: chunk_column_stats_id_seq; Type: SEQUENCE SET; Schema: _timescaledb_catalog; Owner: -
+--
+
+SELECT pg_catalog.setval('_timescaledb_catalog.chunk_column_stats_id_seq', 1, false);
+
+
+--
+-- Name: chunk_constraint_name; Type: SEQUENCE SET; Schema: _timescaledb_catalog; Owner: -
+--
+
+SELECT pg_catalog.setval('_timescaledb_catalog.chunk_constraint_name', 1, false);
+
+
+--
+-- Name: chunk_id_seq; Type: SEQUENCE SET; Schema: _timescaledb_catalog; Owner: -
+--
+
+SELECT pg_catalog.setval('_timescaledb_catalog.chunk_id_seq', 1, false);
+
+
+--
+-- Name: dimension_id_seq; Type: SEQUENCE SET; Schema: _timescaledb_catalog; Owner: -
+--
+
+SELECT pg_catalog.setval('_timescaledb_catalog.dimension_id_seq', 1, false);
+
+
+--
+-- Name: dimension_slice_id_seq; Type: SEQUENCE SET; Schema: _timescaledb_catalog; Owner: -
+--
+
+SELECT pg_catalog.setval('_timescaledb_catalog.dimension_slice_id_seq', 1, false);
+
+
+--
+-- Name: hypertable_id_seq; Type: SEQUENCE SET; Schema: _timescaledb_catalog; Owner: -
+--
+
+SELECT pg_catalog.setval('_timescaledb_catalog.hypertable_id_seq', 1, false);
+
+
+--
+-- Name: alerts_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.alerts_id_seq', 1357, true);
+
+
+--
+-- Name: billing_records_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.billing_records_id_seq', 948, true);
+
+
+--
+-- Name: company_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.company_id_seq', 1, false);
+
+
+--
+-- Name: connector_status_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.connector_status_id_seq', 20, true);
+
+
+--
+-- Name: energy_kpi_daily_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.energy_kpi_daily_id_seq', 50, true);
+
+
+--
+-- Name: health_degradation_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.health_degradation_id_seq', 1, false);
+
+
+--
+-- Name: site_health_snapshot_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.site_health_snapshot_id_seq', 5100, true);
+
+
+--
+-- Name: tariff_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.tariff_id_seq', 2, true);
+
+
+--
+-- Name: tariff_schedule_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.tariff_schedule_id_seq', 1, false);
+
+
+--
+-- Name: alerts alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alerts
+    ADD CONSTRAINT alerts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: billing_records billing_records_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.billing_records
+    ADD CONSTRAINT billing_records_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: billing_records billing_tx_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.billing_records
+    ADD CONSTRAINT billing_tx_unique UNIQUE (transaction_id);
+
+
+--
+-- Name: charger charger_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.charger
+    ADD CONSTRAINT charger_pkey PRIMARY KEY (charger_id);
+
+
+--
+-- Name: charging_transaction charging_transaction_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.charging_transaction
+    ADD CONSTRAINT charging_transaction_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: company company_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company
+    ADD CONSTRAINT company_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: connector_status connector_status_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.connector_status
+    ADD CONSTRAINT connector_status_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: connector_status connector_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.connector_status
+    ADD CONSTRAINT connector_unique UNIQUE (charger_id, connector_id);
+
+
+--
+-- Name: customers customers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.customers
+    ADD CONSTRAINT customers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: energy_kpi_daily energy_kpi_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.energy_kpi_daily
+    ADD CONSTRAINT energy_kpi_daily_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: energy_kpi_hourly energy_kpi_hourly_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.energy_kpi_hourly
+    ADD CONSTRAINT energy_kpi_hourly_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: flyway_schema_history flyway_schema_history_pk; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.flyway_schema_history
+    ADD CONSTRAINT flyway_schema_history_pk PRIMARY KEY (installed_rank);
+
+
+--
+-- Name: health_degradation health_degradation_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.health_degradation
+    ADD CONSTRAINT health_degradation_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: company idx_company_slug; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company
+    ADD CONSTRAINT idx_company_slug UNIQUE (slug);
+
+
+--
+-- Name: site_health_snapshot site_health_snapshot_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site_health_snapshot
+    ADD CONSTRAINT site_health_snapshot_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: site site_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site
+    ADD CONSTRAINT site_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: tariff tariff_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tariff
+    ADD CONSTRAINT tariff_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: tariff_schedule tariff_schedule_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tariff_schedule
+    ADD CONSTRAINT tariff_schedule_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: customers ukrfbvkrffamfql7cjmen8v976v; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.customers
+    ADD CONSTRAINT ukrfbvkrffamfql7cjmen8v976v UNIQUE (email);
+
+
+--
+-- Name: company uq_company_slug; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company
+    ADD CONSTRAINT uq_company_slug UNIQUE (slug);
+
+
+--
+-- Name: company uq_company_uuid; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company
+    ADD CONSTRAINT uq_company_uuid UNIQUE (uuid);
+
+
+--
+-- Name: flyway_schema_history_s_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX flyway_schema_history_s_idx ON public.flyway_schema_history USING btree (success);
+
+
+--
+-- Name: idx_alert_charger; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_alert_charger ON public.alerts USING btree (charger_id);
+
+
+--
+-- Name: idx_alert_company; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_alert_company ON public.alerts USING btree (company_id);
+
+
+--
+-- Name: idx_alert_resolved; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_alert_resolved ON public.alerts USING btree (resolved);
+
+
+--
+-- Name: idx_alert_site; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_alert_site ON public.alerts USING btree (site_id);
+
+
+--
+-- Name: idx_alert_transaction; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_alert_transaction ON public.alerts USING btree (transaction_id);
+
+
+--
+-- Name: idx_company_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_company_status ON public.company USING btree (status);
+
+
+--
+-- Name: idx_health_degradation_company; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_health_degradation_company ON public.health_degradation USING btree (company_id);
+
+
+--
+-- Name: idx_health_degradation_site; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_health_degradation_site ON public.health_degradation USING btree (site_id);
+
+
+--
+-- Name: idx_health_degradation_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_health_degradation_time ON public.health_degradation USING btree (created_at);
+
+
+--
+-- Name: idx_site_health_company; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_site_health_company ON public.site_health_snapshot USING btree (company_id);
+
+
+--
+-- Name: idx_site_health_site; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_site_health_site ON public.site_health_snapshot USING btree (site_id);
+
+
+--
+-- Name: idx_site_health_timestamp; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_site_health_timestamp ON public.site_health_snapshot USING btree (snapshot_time);
+
+
+--
+-- Name: idx_tariff_sch_company; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_tariff_sch_company ON public.tariff_schedule USING btree (company_id);
+
+
+--
+-- Name: idx_tariff_sch_site; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_tariff_sch_site ON public.tariff_schedule USING btree (site_id);
+
+
+--
+-- Name: billing_records fkiefuhplbsbj73v96td18tbvv6; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.billing_records
+    ADD CONSTRAINT fkiefuhplbsbj73v96td18tbvv6 FOREIGN KEY (customer_id) REFERENCES public.customers(id);
+
+
+--
+-- PostgreSQL database dump complete
+--
+
+\unrestrict Vsk3ei3ictNUJq4Gq5PUa32WS43wvxm6kT1v1RcKGUNoZc3lAYyiFNc0eCotbZN
+

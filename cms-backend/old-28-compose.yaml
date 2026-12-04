@@ -1,0 +1,261 @@
+version: '3.8'
+
+networks:
+  cms-network:
+    external: true
+
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    container_name: cms-postgres
+    restart: always
+    networks:
+      - cms-network
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_MULTIPLE_DATABASES: ${POSTGRES_MULTIPLE_DATABASES}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-multiple-databases.sh:/docker-entrypoint-initdb.d/init-multiple-databases.sh
+      - ./db-dumps:/docker-entrypoint-initdb.d/db-dumps
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: cms-redis
+    restart: always
+    networks:
+      - cms-network
+    ports:
+      - "6381:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    container_name: cms-zookeeper
+    restart: always
+    networks:
+      - cms-network
+    ports:
+      - "2181:2181"
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 2181 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: cms-kafka
+    restart: always
+    networks:
+      - cms-network
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  cms-core:
+    image: 266370623751.dkr.ecr.ap-south-1.amazonaws.com/cms-core:latest
+    container_name: cms-core
+    restart: always
+    networks:
+      - cms-network
+    ports:
+      - "18087:8087"
+      - "19090:9090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/cms_core?ApplicationName=cms
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8087/actuator/health || wget -q -O - http://localhost:8087/actuator/health || nc -z localhost 8087 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  cms-charging:
+    image: 266370623751.dkr.ecr.ap-south-1.amazonaws.com/cms-charging:latest
+    container_name: cms-charging
+    restart: always
+    networks:
+      - cms-network
+    ports:
+      - "18088:8088"
+      - "19091:9091"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      cms-core:
+        condition: service_healthy
+    environment:
+      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/cms_charging?ApplicationName=cms_charging
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+      - GRPC_CLIENT_CMS_CORE_ADDRESS=static://cms-core:9090
+      - BILLING_SERVICE_URL=http://cms-billing-analytics:8090
+      - BILLING_ANALYTICS_SERVICE_URL=http://cms-billing-analytics:8090
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8088/actuator/health || wget -q -O - http://localhost:8088/actuator/health || nc -z localhost 8088 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  cms-gateway:
+    image: 266370623751.dkr.ecr.ap-south-1.amazonaws.com/cms-gateway:latest
+    container_name: cms-gateway
+    restart: always
+    networks:
+      - cms-network
+    ports:
+      - "18089:8089"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      cms-core:
+        condition: service_healthy
+      cms-charging:
+        condition: service_healthy
+    environment:
+      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/cms_gateway?ApplicationName=cms
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+      - GRPC_CLIENT_CMS_CORE_ADDRESS=static://cms-core:9090
+      - GRPC_CLIENT_CMS_CHARGING_ADDRESS=static://cms-charging:9091
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8089/actuator/health || wget -q -O - http://localhost:8089/actuator/health || nc -z localhost 8089 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  cms-billing-analytics:
+    image: 266370623751.dkr.ecr.ap-south-1.amazonaws.com/cms-billing-analytics:latest
+    container_name: cms-billing-analytics
+    restart: always
+    networks:
+      - cms-network
+    ports:
+      - "18090:8090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      cms-core:
+        condition: service_healthy
+    environment:
+      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/cms_billing_analytics?ApplicationName=cms_billing_analytics
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+      - CORE_SERVICE_URL=http://cms-core:8087
+      - CHARGING_SERVICE_URL=http://cms-charging:8088
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8090/actuator/health || wget -q -O - http://localhost:8090/actuator/health || nc -z localhost 8090 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  cms-api-gateway:
+    image: 266370623751.dkr.ecr.ap-south-1.amazonaws.com/cms-api-gateway:latest
+    container_name: cms
+    restart: always
+    networks:
+      - cms-network
+    ports:
+      - "18080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      cms-gateway:
+        condition: service_healthy
+      cms-core:
+        condition: service_healthy
+      cms-charging:
+        condition: service_healthy
+      cms-billing-analytics:
+        condition: service_healthy
+    environment:
+      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/cms_api_gateway?ApplicationName=cms_api_gateway
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+      - GATEWAY_SERVICE_URL=http://cms-gateway:8089
+      - CORE_SERVICE_URL=http://cms-core:8087
+      - CHARGING_SERVICE_URL=http://cms-charging:8088
+      - BILLING_SERVICE_URL=http://cms-billing-analytics:8090
+      - BILLING_ANALYTICS_SERVICE_URL=http://cms-billing-analytics:8090
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health || wget -q -O - http://localhost:8080/actuator/health || nc -z localhost 8080 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  pgdata:
+  redisdata:

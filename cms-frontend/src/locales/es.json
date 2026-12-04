@@ -1,0 +1,18 @@
+{
+  "chatbot": {
+    "title": "Asistente IA CMS",
+    "subtitle": "Impulsado por Gemini 2.0 Flash",
+    "welcome": "¡Hola! Soy tu asistente de IA para CMS. Pregúntame sobre estaciones de carga, sesiones activas, estadísticas o pide un informe.",
+    "inputPlaceholder": "Escribe en cualquier idioma...",
+    "send": "Enviar",
+    "downloadReport": "Descargar informe CSV",
+    "generatingReport": "Generando CSV...",
+    "quickQuestions": "Sugerencias rápidas",
+    "quick1": "⚡ Estado de cargadores",
+    "quick2": "📊 Generar informe",
+    "quick3": "💡 Soporte OCPP",
+    "quick4": "🌐 Idiomas",
+    "clearChat": "Limpiar chat",
+    "thinking": "El asistente está pensando..."
+  }
+}

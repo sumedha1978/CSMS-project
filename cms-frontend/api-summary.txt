@@ -1,0 +1,397 @@
+=== SUCCESSFUL ENDPOINTS ===
+User & Auth | get by user id | GET /api/users/84
+    -> Object with keys: id, name, email, role, userStatus, phoneNumber, companyId
+
+User & Auth | get All Users | GET /api/users
+    -> Array of objects: id, name, email, role, userStatus, phoneNumber, companyId
+
+Site Connectors | get connectors by site id (active) | GET /api/connectors/site/1/active
+    -> Array of objects: 
+
+Site Alerts | get all alerts by site id | GET /api/alerts/site/1/all
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Site Alerts | get active alerts by site id | GET /api/alerts/site/1/active
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Site Alerts | get resolved alerts by site id | GET /api/alerts/site/1/resolved
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Site Alerts | search alerts by site id | POST /api/alerts/site/1/search
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Site Billing | get billing by site id | GET /api/billing/site/1/all
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Site Billing | search billing by site id | POST /api/billing/site/1/search
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Site OCPP Logs | get logs by site id | GET /api/ocpp/logs/site/1
+    -> Array of objects: id, companyId, siteId, chargerId, connectorId, transactionId, messageType, direction, requestPayload, responsePayload, createdAt
+
+Site OCPP Logs | search logs by site id | POST /api/ocpp/logs/site/1/search
+    -> Array of objects: messageType, direction, requestPayload, responsePayload, timestamp, transactionId, connectorId
+
+Site Meter Values | get meter values by site id | GET /api/ocpp/site/1/meter-values
+    -> Array of objects: timestamp, chargerId, transactionId, connectorId, samples
+
+Site Transactions | search transactions by site id | POST /api/ocpp/site/1/transactions/search
+    -> Array of objects: id, chargerId, connectorId, transactionId, customerId, customerName, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, totalAmount, state
+
+Site Transactions | search transactions by site id (with filter) | POST /api/ocpp/site/1/transactions/search
+    -> Array of objects: id, chargerId, connectorId, transactionId, customerId, customerName, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, totalAmount, state
+
+Site Transactions | export transactions by site id | POST /api/ocpp/site/1/transactions/export
+    -> string
+
+Charger | get charger full-status | GET /api/chargers/C0012/full-status
+    -> Object with keys: charger, connectors
+
+Charger | get all charger full-status | GET /api/chargers/full-status
+    -> Array of objects: charger, connectors
+
+OCPP | Get All Charger | GET /api/chargers
+    -> Array of objects: chargerId, vendor, model, enabled, state, connectionStatus, lastHeartbeat, chargerPointSerialNumber, iccid, capacityKw, authToken, companyId, siteId
+
+OCPP | get charger by ID | GET /api/chargers/C0012
+    -> Object with keys: chargerId, vendor, model, enabled, state, connectionStatus, lastHeartbeat, chargerPointSerialNumber, iccid, capacityKw, authToken, companyId, siteId
+
+OCPP | transaction details | GET /api/ocpp/transaction/41
+    -> Object with keys: id, companyId, siteId, chargerId, connectorId, transactionId, customerId, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, state
+
+OCPP | meter values | GET /api/ocpp/meter-values/41
+    -> Array of objects: 
+
+OCPP | billing by txn | GET /api/billing/transaction/41
+    -> Object with keys: invoiceId, transactionId, customerId, energyKwh, ratePerKwh, totalAmount, billedAt, status
+
+OCPP | billing by customer | GET /api/billing/customer/1
+    -> Object with keys: customerId, totalEnergyKwh, totalAmount, invoices
+
+Customer | get all customers | GET /api/customers
+    -> Array of objects: id, firstName, lastName, email, phoneNumber, address, city, state, postalCode, country, registrationDate, status, companyId
+
+Customer | get customer by id | GET /api/customers/1
+    -> Object with keys: id, firstName, lastName, email, phoneNumber, address, city, state, postalCode, country, registrationDate, status, companyId
+
+Alert | get Active Alert | GET /api/alerts/active
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Alert | Get All Alert by charger | GET /api/alerts/charger/C0012
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Alert | get all alerts | GET /api/alerts/all
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Billing | get all bill | GET /api/billing/all
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Billing | get billing by customer id | GET /api/billing/customer/1
+    -> Object with keys: customerId, totalEnergyKwh, totalAmount, invoices
+
+Billing | get billing by txn id | GET /api/billing/transaction/41
+    -> Object with keys: invoiceId, transactionId, customerId, energyKwh, ratePerKwh, totalAmount, billedAt, status
+
+Monitoring Controller | get All transaction | GET /api/ocpp/transactions
+    -> Array of objects: id, companyId, siteId, chargerId, connectorId, transactionId, customerId, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, state
+
+Monitoring Controller | get txn by id | GET /api/ocpp/transaction/41
+    -> Object with keys: id, companyId, siteId, chargerId, connectorId, transactionId, customerId, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, state
+
+Monitoring Controller | get meter values by txn | GET /api/ocpp/meter-values/41
+    -> Array of objects: 
+
+OcppMessageLog | get logs by charger id | GET /api/ocpp/logs/charger/C0012
+    -> Array of objects: id, companyId, siteId, chargerId, connectorId, transactionId, messageType, direction, requestPayload, responsePayload, createdAt
+
+OcppMessageLog | get logs by charger+connector | GET /api/ocpp/logs/connector/C0012/1
+    -> Array of objects: id, companyId, siteId, chargerId, connectorId, transactionId, messageType, direction, requestPayload, responsePayload, createdAt
+
+OcppMessageLog | get logs by transaction id | GET /api/ocpp/logs/transaction/41
+    -> Array of objects: id, companyId, siteId, chargerId, connectorId, transactionId, messageType, direction, requestPayload, responsePayload, createdAt
+
+Connector | get all connectors (status) | GET /api/connectors/status
+    -> Array of objects: companyId, siteId, chargerId, connectorId, status, errorCode, vendorErrorCode, lastStatusUpdate, connectorType
+
+Connector | get connector status by charger | GET /api/connectors/status/C0012
+    -> Array of objects: companyId, siteId, chargerId, connectorId, status, errorCode, vendorErrorCode, lastStatusUpdate, connectorType
+
+Charger Filter | Basic Pagination | POST /api/chargers/search
+    -> Array of objects: chargerId, vendor, model, enabled, registered, state, connectionStatus, lastHeartbeat, chargerPointSerialNumber, iccid, capacityKw, companyId, siteId
+
+Charger Filter | Filter by Status (OFFLINE) | POST /api/chargers/search
+    -> Array of objects: chargerId, vendor, model, enabled, registered, state, connectionStatus, lastHeartbeat, chargerPointSerialNumber, iccid, capacityKw, companyId, siteId
+
+Charger Filter | Filter enabled+registered | POST /api/chargers/search
+    -> Array of objects: chargerId, vendor, model, enabled, registered, state, connectionStatus, lastHeartbeat, chargerPointSerialNumber, iccid, capacityKw, companyId, siteId
+
+Charger Filter | Search by Vendor/Model | POST /api/chargers/search
+    -> Array of objects: chargerId, vendor, model, enabled, registered, state, connectionStatus, lastHeartbeat, chargerPointSerialNumber, iccid, capacityKw, companyId, siteId
+
+Charger Filter | Global Keyword Search | POST /api/chargers/search
+    -> Array of objects: 
+
+Charger Filter | Pagination + Sorting | POST /api/chargers/search
+    -> Array of objects: chargerId, vendor, model, enabled, registered, state, connectionStatus, lastHeartbeat, chargerPointSerialNumber, iccid, capacityKw, companyId, siteId
+
+Charger Full Status Filter | Basic Search | POST /api/chargers/full-status/search
+    -> Array of objects: 
+
+Alert Filter | filter Active Alert | POST /api/alerts/search
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Alert Filter | filter CRITICAL alerts | POST /api/alerts/search
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Alert Filter | alerts by page | POST /api/alerts/search
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Alert Filter | filter by chargerId | POST /api/alerts/search
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Transaction Filter | Basic Search | POST /api/ocpp/transactions/search
+    -> Array of objects: id, chargerId, connectorId, transactionId, customerId, customerName, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, totalAmount, state
+
+Transaction Filter | Search by Keyword | POST /api/ocpp/transactions/search
+    -> Array of objects: id, chargerId, connectorId, transactionId, customerId, customerName, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, totalAmount, state
+
+Transaction Filter | Filter by Charger+State | POST /api/ocpp/transactions/search
+    -> Array of objects: id, chargerId, connectorId, transactionId, customerId, customerName, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, totalAmount, state
+
+Transaction Filter | Filter by Customer | POST /api/ocpp/transactions/search
+    -> Array of objects: id, chargerId, connectorId, transactionId, customerId, customerName, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, totalAmount, state
+
+Transaction Filter | Start Time Range | POST /api/ocpp/transactions/search
+    -> Array of objects: id, chargerId, connectorId, transactionId, customerId, customerName, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, totalAmount, state
+
+Transaction Filter | Full Real-World Query | POST /api/ocpp/transactions/search
+    -> Array of objects: id, chargerId, connectorId, transactionId, customerId, customerName, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, totalAmount, state
+
+Transaction Filter | Filter by transactionId | POST /api/ocpp/transactions/search
+    -> Array of objects: id, chargerId, connectorId, transactionId, customerId, customerName, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, totalAmount, state
+
+Charger Export | FE: No filters | POST /api/chargers/export
+    -> string
+
+Charger Export | FE: connectionStatus=OFFLINE | POST /api/chargers/export
+    -> string
+
+Charger Export | API: vendor+model | POST /api/chargers/export
+    -> string
+
+Charger Export | API: enabled+registered | POST /api/chargers/export
+    -> string
+
+Alert Export | FE: No filters (default sort) | POST /api/alerts/export
+    -> string
+
+Alert Export | FE: keyword search | POST /api/alerts/export
+    -> string
+
+Alert Export | FE: severity=CRITICAL | POST /api/alerts/export
+    -> string
+
+Alert Export | FE: type=CHARGER | POST /api/alerts/export
+    -> string
+
+Alert Export | FE: date range (IST→ISO) | POST /api/alerts/export
+    -> string
+
+Alert Export | API: chargerId filter | POST /api/alerts/export
+    -> string
+
+Alert Export | API: resolved=false | POST /api/alerts/export
+    -> string
+
+Transaction Export | FE: No filters | POST /api/ocpp/transactions/export
+    -> string
+
+Transaction Export | FE: keyword search | POST /api/ocpp/transactions/export
+    -> string
+
+Transaction Export | FE: state=STOPPED | POST /api/ocpp/transactions/export
+    -> string
+
+Transaction Export | FE: sort newest | POST /api/ocpp/transactions/export
+    -> string
+
+Transaction Export | FE: date range (IST→ISO) | POST /api/ocpp/transactions/export
+    -> string
+
+Transaction Export | FE: keyword+state+sort | POST /api/ocpp/transactions/export
+    -> string
+
+Transaction Export | FE: sort totalEnergy | POST /api/ocpp/transactions/export
+    -> string
+
+Transaction Export | API: chargerId filter | POST /api/ocpp/transactions/export
+    -> string
+
+Transaction Export | API: customerId filter | POST /api/ocpp/transactions/export
+    -> string
+
+Transaction Export | API: energy range | POST /api/ocpp/transactions/export
+    -> string
+
+Billing Export | FE: No filters | POST /api/billing/export
+    -> string
+
+Billing Export | FE: date range | POST /api/billing/export
+    -> string
+
+Billing Export | FE: status=GENERATED | POST /api/billing/export
+    -> string
+
+Billing Export | API: customerId | POST /api/billing/export
+    -> string
+
+Billing Export | API: transactionId | POST /api/billing/export
+    -> string
+
+Billing Export | API: amount range | POST /api/billing/export
+    -> string
+
+Billing Search | Basic Pagination | POST /api/billing/search
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Billing Search | Search by Keyword | POST /api/billing/search
+    -> Array of objects: 
+
+Billing Search | Filter by Status GENERATED | POST /api/billing/search
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Billing Search | Filter by Customer ID | POST /api/billing/search
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Billing Search | Date Range Filter | POST /api/billing/search
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Billing Search | Amount Range | POST /api/billing/search
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Billing Search | Sort by Amount DESC | POST /api/billing/search
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Billing Search | Full Query | POST /api/billing/search
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Customer Filter | Filter by location | POST /api/customers/search
+    -> Array of objects: id, firstName, lastName, email, phoneNumber, address, city, state, postalCode, country, registrationDate, status, companyId
+
+Customer Filter | Filter by status | POST /api/customers/search
+    -> Array of objects: id, firstName, lastName, email, phoneNumber, address, city, state, postalCode, country, registrationDate, status, companyId
+
+Customer Filter | Search by keyword | POST /api/customers/search
+    -> Array of objects: id, firstName, lastName, email, phoneNumber, address, city, state, postalCode, country, registrationDate, status, companyId
+
+Customer Filter | Date filter | POST /api/customers/search
+    -> Array of objects: id, firstName, lastName, email, phoneNumber, address, city, state, postalCode, country, registrationDate, status, companyId
+
+Customer Filter | Full query | POST /api/customers/search
+    -> Array of objects: id, firstName, lastName, email, phoneNumber, address, city, state, postalCode, country, registrationDate, status, companyId
+
+User Filter | user filter by keyword | POST /api/users/search
+    -> Array of objects: id, name, email, role, userStatus, phoneNumber, companyId
+
+User Filter | filter by role | POST /api/users/search
+    -> Array of objects: id, name, email, role, userStatus, phoneNumber, companyId
+
+Site Overview | Overview (KPI summary) | GET /api/v1/sites/telemetry/overview
+    -> Object with keys: totalSites, totalChargers, availableNow, occupied, faulted, offline, energyKwh, revenue
+
+Site Overview | Infrastructure breakdown | GET /api/v1/sites/telemetry/infrastructure
+    -> Array of objects: siteId, siteName, status, totalChargers, available, occupied, faulted, offline, uptimePercentage, occupancyPercentage, healthScore, revenue
+
+Site Overview | Health Ranking | GET /api/v1/sites/telemetry/health-ranking
+    -> Array of objects: siteId, siteName, healthScore, status
+
+Site Overview | Distribution (charger/connector per site) | GET /api/v1/sites/telemetry/distribution
+    -> Array of objects: siteId, siteName, chargerId, latitude, longitude, chargerState
+
+Site Overview | Energy Trend (site 1, 30d) | GET /api/v1/sites/telemetry/1/energy-trend?days=30
+    -> Array of objects: date, energyValue
+
+Site Overview | Energy Trend (site 1, 7d) | GET /api/v1/sites/telemetry/1/energy-trend?days=7
+    -> Array of objects: date, energyValue
+
+Site Overview | Health Degradation (all sites) | GET /api/v1/sites/telemetry/health-degradation
+    -> Array of objects: siteId, siteName, previousHealthScore, currentHealthScore, healthDropPercentage, reason, createdAt
+
+Site Overview | Health Trend (site 1, 30d) | GET /api/v1/sites/telemetry/1/health-trend?days=30
+    -> Array of objects: snapshotTime, healthScore, uptimePercentage, occupancyPercentage, availableChargers, occupiedChargers, faultedChargers, offlineChargers
+
+Site Overview | Health Trend (site 1, 7d) | GET /api/v1/sites/telemetry/1/health-trend?days=7
+    -> Array of objects: snapshotTime, healthScore, uptimePercentage, occupancyPercentage, availableChargers, occupiedChargers, faultedChargers, offlineChargers
+
+Site CRUD | Get All Sites (paginated) | GET /api/v1/sites?page=0&size=10&sortBy=createdAt&sortDirection=DESC
+    -> Array of objects: id, companyId, siteName, siteCode, siteType, operatorType, status, description, primaryContactName, emailAddress, phoneNumber, alternativeContact, address, timezone, currency, createdAt, updatedAt, isDeleted, deletedAt
+
+Site CRUD | Get Site by ID | GET /api/v1/sites/1
+    -> Object with keys: id, companyId, siteName, siteCode, siteType, operatorType, status, description, primaryContactName, emailAddress, phoneNumber, alternativeContact, address, timezone, currency, createdAt, updatedAt, isDeleted, deletedAt
+
+Site Alerts | All alerts by site | GET /api/alerts/site/1/all
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Site Alerts | Active alerts by site | GET /api/alerts/site/1/active
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Site Alerts | Resolved alerts by site | GET /api/alerts/site/1/resolved
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Site Alerts | Search alerts by site | POST /api/alerts/site/1/search
+    -> Array of objects: id, companyId, siteId, siteName, type, severity, chargerId, connectorId, transactionId, customerName, errorCode, message, resolved, createdAt, resolvedAt, resolvedReason
+
+Site Billing | All billing by site | GET /api/billing/site/1/all
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Site Billing | Search billing by site | POST /api/billing/site/1/search
+    -> Array of objects: id, companyId, siteId, siteAddress, transactionId, energyKwh, ratePerKwh, totalAmount, billedAt, customerId, customerName, status, currency
+
+Site Connectors | Active connectors by site | GET /api/connectors/site/1/active
+    -> Array of objects: 
+
+Site OCPP Logs | Logs by site | GET /api/ocpp/logs/site/1
+    -> Array of objects: id, companyId, siteId, chargerId, connectorId, transactionId, messageType, direction, requestPayload, responsePayload, createdAt
+
+Site OCPP Logs | Search logs by site | POST /api/ocpp/logs/site/1/search
+    -> Array of objects: messageType, direction, requestPayload, responsePayload, timestamp, transactionId, connectorId
+
+Site Transactions | Search transactions by site | POST /api/ocpp/site/1/transactions/search
+    -> Array of objects: id, chargerId, connectorId, transactionId, customerId, customerName, meterStart, meterStop, startTime, endTime, energyConsumedKwh, stopReason, totalAmount, state
+
+Site Meter Values | Meter values by site | GET /api/ocpp/site/1/meter-values
+    -> Array of objects: timestamp, chargerId, transactionId, connectorId, samples
+
+KPI | Energy consumption KPI by site | GET /api/kpi/site/1/energy-consumption
+    -> Array of objects: timestamp, energyValue
+
+Site Chargers | All chargers by site | GET /api/chargers/site/1
+    -> Array of objects: chargerId, vendor, model, enabled, state, connectionStatus, lastHeartbeat, chargerPointSerialNumber, iccid, capacityKw, authToken, companyId, siteId
+
+Site Chargers | Full status chargers by site | GET /api/chargers/site/1/full-status
+    -> Array of objects: charger, connectors
+
+=== FAILED ENDPOINTS ===
+User & Auth | get user details (me) | GET /api/users/me -> FAILED (400)
+Company | get all companies | GET /api/companies -> FAILED (403)
+Company | get company by id | GET /api/companies/1 -> FAILED (403)
+Site Chargers | search chargers by site id | POST /api/chargers/site/1/search -> FAILED (404)
+Site Chargers | get chargers full-status by site id | POST /api/chargers/site/1/full-status/search -> FAILED (404)
+Site Customers | search customers by site id | POST /api/customers/site/1/search -> FAILED (404)
+OCPP | Get Active Chargers | GET /api/chargers/active -> FAILED (404)
+OCPP | get all active connector | GET /api/connectors/active -> FAILED (404)
+OCPP | get all Active transaction | GET /api/transactions/active -> FAILED (404)
+Monitoring Controller | meter values filter | GET /api/ocpp/meter-values/filter?chargerId=C0012&connectorId=1&transactionId=41 -> FAILED (400)
+OcppMessageLog | search unified logs | POST /api/ocpp/logs/search-unified -> FAILED (404)
+Connector | get active connectors | GET /api/connectors/active -> FAILED (404)
+Alert Filter | filter RESOLVED alerts | POST /api/alerts/search -> FAILED (400)
+Charger Export | FE: keyword only | POST /api/chargers/export -> FAILED (404)
+Charger Export | FE: connectionStatus=ONLINE | POST /api/chargers/export -> FAILED (404)
+Charger Export | FE: state=FAULTED | POST /api/chargers/export -> FAILED (404)
+Charger Export | FE: keyword+status | POST /api/chargers/export -> FAILED (404)
+Charger Export | API: heartbeat range | POST /api/chargers/export -> FAILED (404)
+Alert Export | FE: severity+keyword | POST /api/alerts/export -> FAILED (404)
+Alert Export | API: severity=INFO | POST /api/alerts/export -> FAILED (404)
+Transaction Export | API: state=BILLED | POST /api/ocpp/transactions/export -> FAILED (404)
+Misc | get nearest charger | GET /api/chargers/nearest?lat=18.52&lng=73.85&radius=10.0 -> FAILED (404)
+Site CRUD | Get Site by Code | GET /api/v1/sites/code/PUNE_001 -> FAILED (404)

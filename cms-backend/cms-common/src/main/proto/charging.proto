@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package com.cstech.cms.grpc;
+
+option java_multiple_files = true;
+option java_package = "com.cstech.cms.grpc";
+option java_outer_classname = "ChargingProto";
+
+service ChargingGrpcService {
+    rpc ProcessBootNotification (BootRequest) returns (BootResponse);
+    rpc ProcessStartTransaction (StartTxRequest) returns (StartTxResponse);
+    rpc ProcessStopTransaction (StopTxRequest) returns (StopTxResponse);
+}
+
+message BootRequest {
+    string chargerId = 1;
+    string chargePointVendor = 2;
+    string chargePointModel = 3;
+    string firmwareVersion = 4;
+    string chargePointSerialNumber = 5;
+    string iccid = 6;
+}
+
+message BootResponse {
+    string status = 1; // e.g. Accepted, Rejected
+    int64 interval = 2;
+    string currentTime = 3;
+}
+
+message StartTxRequest {
+    string chargerId = 1;
+    int32 connectorId = 2;
+    string idTag = 3;
+    int32 meterStart = 4;
+    string timestamp = 5;
+}
+
+message StartTxResponse {
+    string status = 1; // e.g. Accepted, Rejected
+    int32 transactionId = 2;
+}
+
+message StopTxRequest {
+    string chargerId = 1;
+    int32 transactionId = 2;
+    int32 meterStop = 3;
+    string timestamp = 4;
+    string reason = 5;
+}
+
+message StopTxResponse {
+    string status = 1;
+}

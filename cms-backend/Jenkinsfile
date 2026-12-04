@@ -1,0 +1,309 @@
+pipeline {
+    agent { label 'docker-node' }
+
+    triggers { githubPush() }
+
+    options {
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '15'))
+        timeout(time: 60, unit: 'MINUTES')
+        timestamps()
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        DEPLOY_BRANCH = 'prod-new2027'
+        GIT_REPO_URL  = 'https://github.com/AvinashCSTech/CMS_MICROSERVICES.git'
+        SNS_TOPIC_ARN = 'arn:aws:sns:ap-south-1:463200133991:CSMS-Backend-Jenkins-Alerts'
+        APP_DIR       = '/opt/cms-backend'
+        SERVICES      = 'cms-api-gateway cms-billing-analytics cms-charging cms-core cms-gateway'
+        SONAR_KEY     = 'CMS-Backend-Cms-Devops2027-prod'
+    }
+
+    stages {
+        stage('Checkout Backend Source') {
+            options { retry(2) }
+            steps {
+                cleanWs()
+                checkout([
+                    $class: 'GitSCM',
+                    branches: [[name: "*/${DEPLOY_BRANCH}"]],
+                    userRemoteConfigs: [[
+                        url: "${GIT_REPO_URL}",
+                        credentialsId: 'github-creds'
+                    ]]
+                ])
+            }
+        }
+
+        stage('Pre-Build Disk Cleanup & Check') {
+            steps {
+                sh '''
+                  set -eu
+                  echo '===> Checking disk usage before Maven downloads...'
+                  df -h "$WORKSPACE" "$HOME" /var/lib/docker || true
+                  docker system df
+
+                  echo '===> Removing old unused Docker build cache and images...'
+                  docker builder prune --force --filter 'until=168h'
+                  docker image prune --all --force
+
+                  echo '===> Rechecking available space (minimum 5 GiB required)...'
+                  for PATH_TO_CHECK in "$WORKSPACE" "$HOME" /var/lib/docker; do
+                    [ -e "$PATH_TO_CHECK" ] || continue
+                    AVAILABLE_KB=$(df -Pk "$PATH_TO_CHECK" | awk 'END { print $4 }')
+                    if [ "$AVAILABLE_KB" -lt 5242880 ]; then
+                      echo "Insufficient disk space at $PATH_TO_CHECK: ${AVAILABLE_KB} KiB available; need at least 5242880 KiB."
+                      echo 'Expand the EC2 volume or safely free disk space before retrying.'
+                      exit 1
+                    fi
+                  done
+                  df -h "$WORKSPACE" "$HOME" /var/lib/docker || true
+                '''
+            }
+        }
+
+        stage('Build and Test Backend') {
+            steps {
+                sh '''
+                  set -eu
+                  echo '===> Building all Maven modules with Maven on Java 21...'
+                  mkdir -p "$HOME/.m2"
+                  docker run --rm \\
+                    --user "$(id -u):$(id -g)" \\
+                    -e MAVEN_CONFIG=/maven-cache \\
+                    -e MAVEN_OPTS='-Xmx768m -Djdk.instrument.traceUsage=false -XX:+EnableDynamicAgentLoading' \\
+                    -v "$WORKSPACE:/workspace" \\
+                    -v "$HOME/.m2:/maven-cache" \\
+                    -w /workspace \\
+                    maven:3.10.0-eclipse-temurin-21 \\
+                    mvn -B clean \\
+                      org.jacoco:jacoco-maven-plugin:0.8.15:prepare-agent \\
+                      install \\
+                      org.jacoco:jacoco-maven-plugin:0.8.15:report \\
+                    -Dprotobuf.deleteOutputDirectory=false \\
+                    -Dmaven.compiler.showWarnings=false
+
+                  echo '===> Verifying the charging Kafka producer configuration was compiled...'
+                  test -f cms-charging/target/classes/com/cstech/cms/config/KafkaProducerConfig.class || {
+                    echo 'KafkaProducerConfig.class is missing from the Jenkins checkout/build. Commit and push KafkaProducerConfig.java to the deployment branch, then rebuild.'
+                    exit 1
+                  }
+
+                  echo '===> Confirming JaCoCo XML coverage was generated...'
+                  find . -type f -path '*/target/site/jacoco/jacoco.xml' -print -quit | grep -q . || {
+                    echo 'No JaCoCo XML report was generated. Check whether Maven tests ran and produced coverage data.'
+                    exit 1
+                  }
+                '''
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                withSonarQubeEnv(installationName: 'SonarQube', credentialsId: 'sonar-backend-token') {
+                    withCredentials([
+                        string(credentialsId: 'sonar-backend-token', variable: 'SONAR_TOKEN')
+                    ]) {
+                        sh '''
+                          set -eu
+                          echo '===> Analyzing the Maven multi-module backend...'
+                          docker run --rm \\
+                            --network host \\
+                            --user "$(id -u):$(id -g)" \\
+                            -e MAVEN_CONFIG=/maven-cache \\
+                            -e MAVEN_OPTS='-Xmx768m' \\
+                            -e SONAR_HOST_URL \\
+                            -e SONAR_TOKEN \\
+                            -v "$WORKSPACE:/workspace" \\
+                            -v "$HOME/.m2:/maven-cache" \\
+                            -w /workspace \\
+                            maven:3.10.0-eclipse-temurin-21 \\
+                            mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.5.0.6356:sonar \\
+                              -Dsonar.projectKey="$SONAR_KEY" \\
+                              -Dsonar.projectName='CMS Backend Microservices - Cms-Devops2027-prod'
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('SonarQube Quality Gate') {
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    script {
+                        def qualityGate = waitForQualityGate(
+                            abortPipeline: false,
+                            credentialsId: 'sonar-backend-token'
+                        )
+
+                        if (qualityGate.status != 'OK') {
+                            echo "SonarQube Quality Gate returned ${qualityGate.status}. Fetching condition details..."
+                            withSonarQubeEnv(installationName: 'SonarQube') {
+                                withCredentials([
+                                    string(credentialsId: 'sonar-backend-token', variable: 'SONAR_TOKEN')
+                                ]) {
+                                    sh '''
+                                      set +x
+                                      echo '===> Quality Gate response (conditions identify the failing metric):'
+                                      if ! curl --fail --silent --show-error --config - <<EOF
+url = "$SONAR_HOST_URL/api/qualitygates/project_status?projectKey=$SONAR_KEY"
+header = "Authorization: Bearer $SONAR_TOKEN"
+EOF
+                                      then
+                                        echo 'Could not retrieve condition details with the configured Sonar credential. Check its Browse permission or inspect the project Quality Gate page.'
+                                      fi
+                                    '''
+                                }
+                            }
+                            error("SonarQube Quality Gate failed (${qualityGate.status}); deployment is blocked.")
+                        }
+
+                        echo 'SonarQube Quality Gate passed.'
+                    }
+                }
+            }
+        }
+
+        stage('Build, Scan & Push Microservice Images') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'aws-account-id', variable: 'AWS_ACCOUNT_ID'),
+                    string(credentialsId: 'aws-region', variable: 'REGION')
+                ]) {
+                    sh '''
+                      set -eu
+                      export DOCKER_BUILDKIT=1
+                      REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
+                      mkdir -p "$HOME/.cache/trivy"
+
+                      echo '===> Ensuring .trivyignore exists...'
+                      if [ ! -f "$WORKSPACE/.trivyignore" ]; then
+                        cat << 'EOF' > "$WORKSPACE/.trivyignore"
+CVE-2026-47890
+CVE-2026-47892
+EOF
+                      fi
+
+                      echo '===> Checking AWS identity and logging into ECR...'
+                      aws sts get-caller-identity
+                      aws ecr get-login-password --region "$REGION" \\
+                        | docker login --username AWS --password-stdin "$REGISTRY"
+
+                      for SERVICE in $SERVICES; do
+                        echo "===> Validating build output for $SERVICE..."
+                        test -f "$SERVICE/Dockerfile" || {
+                          echo "Missing Dockerfile: $SERVICE/Dockerfile"
+                          exit 1
+                        }
+                        JAR_PATH=$(find "$SERVICE/target" -maxdepth 1 -type f -name '*.jar' \\
+                          ! -name '*-sources.jar' ! -name '*-javadoc.jar' \\
+                          -print -quit)
+                        [ -n "$JAR_PATH" ] || {
+                            echo "No packaged JAR found under $SERVICE/target"
+                            exit 1
+                          }
+
+                        echo "===> Building $SERVICE:${BUILD_NUMBER}..."
+                        docker pull "$REGISTRY/$SERVICE:latest" || \\
+                          echo "No existing cache image for $SERVICE."
+                        BUILD_CONTEXT=$(mktemp -d "$WORKSPACE/.docker-context-${SERVICE}.XXXXXX")
+                        mkdir -p "$BUILD_CONTEXT/target"
+                        cp "$SERVICE/Dockerfile" "$BUILD_CONTEXT/Dockerfile"
+                        cp "$JAR_PATH" "$BUILD_CONTEXT/target/"
+                        docker build --pull --cache-from "$REGISTRY/$SERVICE:latest" \\
+                          -t "$REGISTRY/$SERVICE:${BUILD_NUMBER}" "$BUILD_CONTEXT"
+                        rm -rf "$BUILD_CONTEXT"
+
+                        echo "===> Scanning $SERVICE:${BUILD_NUMBER} with Trivy..."
+                        docker run --rm \\
+                          -v /var/run/docker.sock:/var/run/docker.sock \\
+                          -v "$HOME/.cache/trivy:/root/.cache/trivy" \\
+                          -v "$WORKSPACE/.trivyignore:/.trivyignore:ro" \\
+                          aquasec/trivy:0.75.0 image --exit-code 1 \\
+                          --severity HIGH,CRITICAL --no-progress \\
+                          --ignorefile /.trivyignore \\
+                          "$REGISTRY/$SERVICE:${BUILD_NUMBER}"
+                      done
+
+                      echo '===> Pushing the scanned versioned images and latest tags...'
+                      for SERVICE in $SERVICES; do
+                        docker push "$REGISTRY/$SERVICE:${BUILD_NUMBER}"
+                        docker tag "$REGISTRY/$SERVICE:${BUILD_NUMBER}" "$REGISTRY/$SERVICE:latest"
+                        docker push "$REGISTRY/$SERVICE:latest"
+                      done
+                      docker logout "$REGISTRY"
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy Backend to Production') {
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'ec2-ssh', keyFileVariable: 'EC2_KEY', usernameVariable: 'EC2_USER'),
+                    string(credentialsId: 'ec2-ip', variable: 'EC2_IP'),
+                    string(credentialsId: 'aws-account-id', variable: 'AWS_ACCOUNT_ID'),
+                    string(credentialsId: 'aws-region', variable: 'REGION')
+                ]) {
+                    sh '''
+                      set -eu
+                      REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
+
+                      echo '===> Logging the production host into ECR...'
+                      aws ecr get-login-password --region "$REGION" \\
+                        | ssh -i "$EC2_KEY" \\
+                          -o BatchMode=yes \\
+                          -o StrictHostKeyChecking=accept-new \\
+                          "$EC2_USER@$EC2_IP" \\
+                          "sudo -n docker login --username AWS --password-stdin '$REGISTRY'"
+
+                      echo '===> Pulling and deploying the exact build on the production host...'
+                      ssh -i "$EC2_KEY" \\
+                        -o BatchMode=yes \\
+                        -o StrictHostKeyChecking=accept-new \\
+                        "$EC2_USER@$EC2_IP" \\
+                        "set -eu; cd '$APP_DIR'; \\
+                         sudo -n env IMAGE_TAG='${BUILD_NUMBER}' docker compose pull $SERVICES; \\
+                         sudo -n env IMAGE_TAG='${BUILD_NUMBER}' docker compose up -d --force-recreate $SERVICES; \\
+                         sudo -n env IMAGE_TAG='${BUILD_NUMBER}' docker compose ps $SERVICES; \\
+                         sudo -n docker logout '$REGISTRY'"
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            sh '''
+                  printf '%s\n' 'Hello Team,' '' 'Backend deployment succeeded.' \\
+                    '- Application: CSMS Backend Microservices' \\
+                    "- Branch: ${DEPLOY_BRANCH}" \\
+                    "- Build: #${BUILD_NUMBER}" \\
+                    '- Tests: Passed' \\
+                    '- Image scan: Passed' \\
+                    '- Status: Production deployment completed' > "$WORKSPACE/sns-message.txt"
+                  aws sns publish --region ap-south-1 \\
+                    --topic-arn "$SNS_TOPIC_ARN" \\
+                    --subject 'CSMS Backend Pipeline SUCCESS' \\
+                    --message "file://$WORKSPACE/sns-message.txt" \\
+                    || echo 'Warning: SNS success notification failed.'
+            '''
+        }
+        failure {
+            sh '''
+                  printf '%s\n' 'Hello Team,' '' 'Backend deployment failed.' \\
+                    '- Application: CSMS Backend Microservices' \\
+                    "- Branch: ${DEPLOY_BRANCH}" \\
+                    "- Build: #${BUILD_NUMBER}" \\
+                    '- Action required: Investigate Jenkins logs.' > "$WORKSPACE/sns-message.txt"
+                  aws sns publish --region ap-south-1 \\
+                    --topic-arn "$SNS_TOPIC_ARN" \\
+                    --subject 'CSMS Backend Pipeline FAILURE' \\
+                    --message "file://$WORKSPACE/sns-message.txt" \\
+                    || echo 'Warning: SNS failure notification failed.'
+            '''
+        }
+    }
+}

@@ -1,0 +1,124 @@
+pipeline {
+    agent { label 'docker-node' }
+
+    parameters {
+        string(
+            name: 'IMAGE_TAG',
+            defaultValue: '',
+            description: 'Jenkins build number to roll back to (for example, 42). All configured microservices will be rolled back to this tag.'
+        )
+    }
+
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 20, unit: 'MINUTES')
+        timestamps()
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        APP_DIR       = '/opt/cms-backend'
+        SERVICES      = 'cms-api-gateway cms-billing-analytics cms-charging cms-core cms-gateway'
+        DEPLOY_BRANCH = 'prod-new2027'
+        GIT_REPO_URL  = 'https://github.com/AvinashCSTech/CMS_MICROSERVICES.git'
+        SNS_TOPIC_ARN = 'arn:aws:sns:ap-south-1:463200133991:CSMS-Backend-Jenkins-Alerts'
+    }
+
+    stages {
+        stage('Validate Rollback Build') {
+            steps {
+                script {
+                    if (!(params.IMAGE_TAG?.trim() ==~ /^[1-9][0-9]*$/)) {
+                        error('IMAGE_TAG must be a positive Jenkins build number, such as 42.')
+                    }
+                    echo "Rolling back backend microservices to build #${params.IMAGE_TAG}."
+                }
+            }
+        }
+
+        stage('Checkout Deployment Configuration') {
+            steps {
+                cleanWs()
+                git branch: "${DEPLOY_BRANCH}",
+                    url: "${GIT_REPO_URL}",
+                    credentialsId: 'github-creds'
+            }
+        }
+
+        stage('Rollback Production Deployment') {
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'ec2-ssh', keyFileVariable: 'EC2_KEY', usernameVariable: 'EC2_USER'),
+                    string(credentialsId: 'ec2-ip', variable: 'EC2_IP'),
+                    string(credentialsId: 'aws-account-id', variable: 'AWS_ACCOUNT_ID'),
+                    string(credentialsId: 'aws-region', variable: 'REGION')
+                ]) {
+                    withEnv(["ROLLBACK_IMAGE_TAG=${params.IMAGE_TAG}"]) {
+                        sh '''
+                          set -eu
+                          REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
+
+                          echo '===> Logging the production host into ECR...'
+                          aws ecr get-login-password --region "$REGION" \\
+                            | ssh -i "$EC2_KEY" \\
+                              -o BatchMode=yes \\
+                              -o StrictHostKeyChecking=accept-new \\
+                              "$EC2_USER@$EC2_IP" \\
+                              "sudo -n docker login --username AWS --password-stdin '$REGISTRY'"
+
+                          echo "===> Pulling and deploying the rollback build on the production host..."
+                          ssh -i "$EC2_KEY" \\
+                            -o BatchMode=yes \\
+                            -o StrictHostKeyChecking=accept-new \\
+                            "$EC2_USER@$EC2_IP" \\
+                            "set -eu; cd '$APP_DIR'; \\
+                             sudo -n env IMAGE_TAG='${ROLLBACK_IMAGE_TAG}' docker compose pull $SERVICES; \\
+                             sudo -n env IMAGE_TAG='${ROLLBACK_IMAGE_TAG}' docker compose up -d --force-recreate $SERVICES; \\
+                             sudo -n env IMAGE_TAG='${ROLLBACK_IMAGE_TAG}' docker compose ps $SERVICES; \\
+                             sudo -n docker logout '$REGISTRY'"
+                        '''
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            sh '''
+              cat <<EOF > "$WORKSPACE/sns-message.txt"
+Hello Team,
+
+Backend rollback completed.
+- Application: CSMS Backend Microservices
+- Branch: ${DEPLOY_BRANCH}
+- Rolled back to build: #${IMAGE_TAG}
+- Status: Production services recreated
+EOF
+              aws sns publish --region ap-south-1 \\
+                --topic-arn "$SNS_TOPIC_ARN" \\
+                --subject 'CSMS Backend ROLLBACK SUCCESS' \\
+                --message "file://$WORKSPACE/sns-message.txt" \\
+                || echo 'Warning: SNS rollback success notification failed.'
+            '''
+        }
+        failure {
+            sh '''
+              cat <<EOF > "$WORKSPACE/sns-message.txt"
+Hello Team,
+
+Backend rollback failed.
+- Application: CSMS Backend Microservices
+- Branch: ${DEPLOY_BRANCH}
+- Requested build: #${IMAGE_TAG}
+- Action Required: Investigate Jenkins logs.
+EOF
+              aws sns publish --region ap-south-1 \\
+                --topic-arn "$SNS_TOPIC_ARN" \\
+                --subject 'CSMS Backend ROLLBACK FAILURE' \\
+                --message "file://$WORKSPACE/sns-message.txt" \\
+                || echo 'Warning: SNS rollback failure notification failed.'
+            '''
+        }
+    }
+}

@@ -1,0 +1,118 @@
+pipeline {
+    agent { label 'docker-node' }
+
+    parameters {
+        string(
+            name: 'IMAGE_TAG',
+            defaultValue: '',
+            description: 'Jenkins build number to roll back to (for example, 42)'
+        )
+    }
+
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 20, unit: 'MINUTES')
+        timestamps()
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        REPO_NAME     = 'cms-frontend'
+        DEPLOY_BRANCH = 'Cms-Devops2027-prod'
+        GIT_REPO_URL  = 'https://github.com/vikrant-cstech/ChargingManagement.git'
+        SNS_TOPIC_ARN = 'arn:aws:sns:ap-south-1:463200133991:CSMS-Frontend-Jenkins-Alerts'
+    }
+
+    stages {
+        stage('Validate Rollback Build') {
+            steps {
+                script {
+                    if (!(params.IMAGE_TAG?.trim() ==~ /^[1-9][0-9]*$/)) {
+                        error('IMAGE_TAG must be a positive Jenkins build number, such as 42.')
+                    }
+                    echo "Rolling back ${env.REPO_NAME} to build #${params.IMAGE_TAG}."
+                }
+            }
+        }
+
+        stage('Checkout Deployment Configuration') {
+            steps {
+                cleanWs()
+                git branch: "${DEPLOY_BRANCH}",
+                    url: "${GIT_REPO_URL}",
+                    credentialsId: 'github-creds'
+            }
+        }
+
+        stage('Rollback Production Deployment') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'aws-account-id', variable: 'AWS_ACCOUNT_ID'),
+                    string(credentialsId: 'aws-region', variable: 'REGION')
+                ]) {
+                    withEnv(["ROLLBACK_IMAGE_TAG=${params.IMAGE_TAG}"]) {
+                        sh '''
+                          set -eu
+                          REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
+                          IMAGE="$REGISTRY/$REPO_NAME:$ROLLBACK_IMAGE_TAG"
+                          echo '===> Checking Docker access and production network...'
+                          docker info >/dev/null
+                          docker network inspect cms-network >/dev/null 2>&1 || {
+                            echo 'Required external Docker network cms-network does not exist.'
+                            exit 1
+                          }
+
+                          echo '===> Checking AWS identity...'
+                          aws sts get-caller-identity
+
+                          echo '===> Logging into AWS ECR...'
+                          aws ecr get-login-password --region "$REGION" \
+                            | docker login --username AWS --password-stdin "$REGISTRY"
+
+                          echo "===> Pulling rollback image $IMAGE..."
+                          docker pull "$IMAGE"
+                          docker tag "$IMAGE" "$REGISTRY/$REPO_NAME:latest"
+
+                          echo '===> Recreating the production service from the rollback image...'
+                          docker compose -p cms-frontend -f docker-compose.yml up -d --force-recreate cms-frontend
+                          docker compose -p cms-frontend -f docker-compose.yml ps cms-frontend
+
+                          docker logout "$REGISTRY"
+                        '''
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            sh '''
+              printf '%s\n' 'Hello Team,' '' 'Frontend rollback completed.' \
+                "- Application: CSMS Frontend" \
+                "- Rolled back to build: #${IMAGE_TAG}" \
+                '- Status: Production service recreated' > "$WORKSPACE/sns-message.txt"
+              aws sns publish --region ap-south-1 \
+                --topic-arn "$SNS_TOPIC_ARN" \
+                --subject 'CSMS Frontend ROLLBACK SUCCESS' \
+                --message "file://$WORKSPACE/sns-message.txt" \
+                || echo 'Warning: SNS rollback success notification failed.'
+            '''
+        }
+
+        failure {
+            sh '''
+              printf '%s\n' 'Hello Team,' '' 'Frontend rollback failed.' \
+                "- Application: CSMS Frontend" \
+                "- Requested build: #${IMAGE_TAG}" \
+                '- Action Required: Investigate Jenkins logs.' > "$WORKSPACE/sns-message.txt"
+              aws sns publish --region ap-south-1 \
+                --topic-arn "$SNS_TOPIC_ARN" \
+                --subject 'CSMS Frontend ROLLBACK FAILURE' \
+                --message "file://$WORKSPACE/sns-message.txt" \
+                || echo 'Warning: SNS rollback failure notification failed.'
+            '''
+        }
+    }
+}
+

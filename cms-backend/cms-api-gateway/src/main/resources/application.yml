@@ -1,0 +1,92 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: cms-api-gateway
+  cloud:
+    compatibility-verifier:
+      enabled: false
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: "*"
+            allowedHeaders: "*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+              - PATCH
+            allowCredentials: true
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials Access-Control-Allow-Headers Access-Control-Allow-Methods, RETAIN_UNIQUE
+      routes:
+        - id: cms-core-docs
+          uri: ${CORE_SERVICE_URL:http://localhost:8087}
+          predicates:
+            - Path=/v3/api-docs/cms-core
+          filters:
+            - SetPath=/v3/api-docs
+        - id: cms-billing-analytics-docs
+          uri: ${BILLING_SERVICE_URL:http://localhost:8090}
+          predicates:
+            - Path=/v3/api-docs/cms-billing-analytics
+          filters:
+            - SetPath=/v3/api-docs
+        - id: cms-charging-docs
+          uri: ${CHARGING_SERVICE_URL:http://localhost:8088}
+          predicates:
+            - Path=/v3/api-docs/cms-charging
+          filters:
+            - SetPath=/v3/api-docs
+        - id: cms-gateway-docs
+          uri: ${GATEWAY_SERVICE_URL:http://localhost:8089}
+          predicates:
+            - Path=/v3/api-docs/cms-gateway
+          filters:
+            - SetPath=/v3/api-docs
+        - id: cms-billing-analytics
+          uri: ${BILLING_SERVICE_URL:http://localhost:8090}
+          predicates:
+            - Path=/api/alerts, /api/alerts/**, /api/billing, /api/billing/**, /api/kpi, /api/kpi/**, /api/admin/tariff, /api/admin/tariff/**, /api/admin/pricing, /api/admin/pricing/**, /api/admin/pricing/v1, /api/admin/pricing/v1/**, /api/pricing/v1, /api/pricing/v1/**, /api/analytics, /api/analytics/**, /api/v1/sites/telemetry, /api/v1/sites/telemetry/**
+            - Path=/api/alerts, /api/alerts/**, /api/billing, /api/billing/**, /api/kpi, /api/kpi/**, /api/admin/tariff, /api/admin/tariff/**, /api/analytics, /api/analytics/**, /api/v1/sites/telemetry, /api/v1/sites/telemetry/**, /api/revenue-intelligence, /api/revenue-intelligence/**
+        - id: cms-core
+          uri: ${CORE_SERVICE_URL:http://localhost:8087}
+          predicates:
+            - Path=/auth/**, /api/chargers, /api/chargers/**, /api/companies, /api/companies/**, /api/connectors, /api/connectors/**, /api/mobile/auth/**, /api/customers, /api/customers/**, /api/v1/sites, /api/v1/sites/**, /api/users, /api/users/**, /api/vehicles, /api/vehicles/**
+        - id: cms-charging
+          uri: ${CHARGING_SERVICE_URL:http://localhost:8088}
+          predicates:
+            - Path=/api/peak-power-policies, /api/peak-power-policies/**, /api/reservations, /api/reservations/**, /api/smart-charging, /api/smart-charging/**, /api/ocpp/transactions, /api/ocpp/transactions/**, /api/ocpp/transaction, /api/ocpp/transaction/**, /api/ocpp/meter-values, /api/ocpp/meter-values/**, /api/ocpp/site, /api/ocpp/site/**
+        - id: cms-gateway-rest
+          uri: ${GATEWAY_SERVICE_URL:http://localhost:8089}
+          predicates:
+            - Path=/api/ocpp, /api/ocpp/**
+        - id: cms-gateway-ws
+          uri: ${GATEWAY_WS_SERVICE_URL:ws://localhost:8089}
+          predicates:
+            - Path=/ws/ocpp/**, /ws/dashboard
+        - id: cms-billing-ws
+          uri: ${BILLING_WS_SERVICE_URL:ws://cms-billing-analytics:8090}
+          predicates:
+            - Path=/ws/billing-intelligence, /ws/billing-intelligence/**, /ws/revenue-intelligence, /ws/revenue-intelligence/**
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info
+
+springdoc:
+  swagger-ui:
+    urls:
+      - name: Core Service
+        url: /v3/api-docs/cms-core
+      - name: Billing & Analytics Service
+        url: /v3/api-docs/cms-billing-analytics
+      - name: Charging Service
+        url: /v3/api-docs/cms-charging
+      - name: Gateway Service
+        url: /v3/api-docs/cms-gateway

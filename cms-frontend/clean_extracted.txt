@@ -1,0 +1,41 @@
+Changes needs to be done (Front End)
+Initial Page:
+1) See here the show password symbol is appearing twice on initial password input need to fix this 
+
+2) Show password icons are not visible here it appears after we type something and then again it disappears it not consistent and use same icons on every page for the whole application
+3) Validations like phone number should be 10 digits and passwords should define a decided length so this is missing
+
+
+Charger Management Section:
+4) This search box is not working and if we want it should be at level of details view panel
+5) Add location of the charger in this detail view
+6) There should be connector icons and name along with real time status change
+ Status:- Available, Charging, Faulted
+7)Fix timestamp and add power rating column
+8)Rename status to charger status and add connector status also
+9)The gap between the table columns should be even
+
+
+10)When clicked on alert summary critical and warning card it should only show relevant alerts not everything
+
+11) Remove search box from charger management tab also
+12) Add location column in the charge management tab and fix the timestamps
+13) When one charger accordion is open other should be closed automatically
+
+
+Transactions Section:
+14) Fix the text colour of Export logs and also add the date range for that in transactions tab
+15) The cards should be responsive currently the text is getting hidden beneath the card border
+
+Revenue And Billing:-
+
+16) Card content is not aligned properly 
+17)add date range for export csv 
+
+Customers Section:-
+
+18) Fix the text colours its not visible correctly
+
+
+
+

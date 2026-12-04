@@ -1,0 +1,21 @@
+global:
+  scrape_interval: 10s
+
+scrape_configs:
+  - job_name: 'cms-microservices'
+    static_configs:
+      - targets: ['cms-api-gateway:9464']
+        labels:
+          service_name: 'cms-api-gateway'
+      - targets: ['cms-core:9464']
+        labels:
+          service_name: 'cms-core'
+      - targets: ['cms-charging:9464']
+        labels:
+          service_name: 'cms-charging'
+      - targets: ['cms-gateway:9464']
+        labels:
+          service_name: 'cms-gateway'
+      - targets: ['cms-billing-analytics:9464']
+        labels:
+          service_name: 'cms-billing-analytics'

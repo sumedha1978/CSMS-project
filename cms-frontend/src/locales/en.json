@@ -1,0 +1,18 @@
+{
+  "chatbot": {
+    "title": "CMS AI Assistant",
+    "subtitle": "Powered by Gemini 2.0 Flash",
+    "welcome": "Hello! I am your CMS AI assistant. Ask me about charging stations, active sessions, system stats, or request a report!",
+    "inputPlaceholder": "Ask anything in any language...",
+    "send": "Send",
+    "downloadReport": "Download CSV Report",
+    "generatingReport": "Generating CSV...",
+    "quickQuestions": "Quick Suggestions",
+    "quick1": "⚡ Active Chargers Stats",
+    "quick2": "📊 Generate Usage Report",
+    "quick3": "💡 OCPP Protocol Support",
+    "quick4": "🌐 Multilingual Help",
+    "clearChat": "Clear Conversation",
+    "thinking": "AI is thinking..."
+  }
+}

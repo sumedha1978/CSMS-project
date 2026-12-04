@@ -1,0 +1,8 @@
+ALTER TABLE pricing_snapshot
+    ADD COLUMN IF NOT EXISTS plan_name VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS assignment_scope VARCHAR(20),
+    ADD COLUMN IF NOT EXISTS assignment_scope_id BIGINT,
+    ADD COLUMN IF NOT EXISTS site_timezone VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS session_start TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS surge_rule_id BIGINT,
+    ADD COLUMN IF NOT EXISTS campaign_id BIGINT;

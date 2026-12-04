@@ -1,0 +1,24 @@
+# Target directories (Maven build output)
+**/target/
+
+# IDE specific files
+.idea/
+*.iml
+*.iws
+*.ipr
+.classpath
+.project
+.settings/
+.factorypath
+
+# Maven wrapper
+!.mvn/wrapper/maven-wrapper.jar
+!.mvn/wrapper/maven-wrapper.properties
+
+# Logs
+/logs/
+*.log
+
+# System Files
+.DS_Store
+Thumbs.db

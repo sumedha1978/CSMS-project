@@ -1,0 +1,18 @@
+{
+  "chatbot": {
+    "title": "Assistant IA CMS",
+    "subtitle": "Propulsé par Gemini 2.0 Flash",
+    "welcome": "Bonjour! Je suis votre assistant IA CMS. Posez-moi des questions sur les bornes de recharge, les sessions actives ou demandez un rapport!",
+    "inputPlaceholder": "Posez une question...",
+    "send": "Envoyer",
+    "downloadReport": "Télécharger le rapport CSV",
+    "generatingReport": "Génération CSV...",
+    "quickQuestions": "Suggestions rapides",
+    "quick1": "⚡ Statut des bornes",
+    "quick2": "📊 Générer un rapport",
+    "quick3": "💡 Assistance OCPP",
+    "quick4": "🌐 Multilingue",
+    "clearChat": "Effacer le chat",
+    "thinking": "L'IA réfléchit..."
+  }
+}
